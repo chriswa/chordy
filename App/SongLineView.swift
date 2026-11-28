@@ -20,6 +20,14 @@ final class SongGeometry {
     /// The scroll view's top inset (under the nav bar). ScrollPosition's y is
     /// a raw content offset, so it's visibleTop minus this.
     var insetTop: CGFloat = 0
+    var contentWidth: CGFloat = 0
+    /// Auto-scroll speed in points per second, smoothed between frames.
+    var velocity: Double = 0
+    /// Auto-scroll's own visible top while it's moving.
+    var scrollY: CGFloat?
+    /// The UIScrollView under the SwiftUI ScrollView. Auto-scroll sets its
+    /// offset directly: ScrollPosition doesn't hold up to per-frame updates.
+    weak var scrollView: UIScrollView?
 }
 
 struct LyricLineView: View, Equatable {
@@ -38,14 +46,56 @@ struct LyricLineView: View, Equatable {
             && a.sung == b.sung && a.current == b.current
     }
 
+    /// One laid-out piece: a word part's text, or the chord above it.
+    private struct Piece: Identifiable {
+        let id: Int
+        let unit: Int
+        let isChord: Bool
+        let text: String
+        let wordIndex: Int?
+        let startsWord: Bool
+    }
+
+    private var pieces: [Piece] {
+        var out: [Piece] = []
+        for (u, unit) in line.units.enumerated() {
+            for (p, part) in unit.parts.enumerated() {
+                if let chord = part.chord {
+                    out.append(Piece(id: out.count, unit: u, isChord: true,
+                                     text: Chord.transpose(chord, by: transpose, preferFlats: flats),
+                                     wordIndex: nil, startsWord: false))
+                }
+                out.append(Piece(id: out.count, unit: u, isChord: false,
+                                 text: part.text.isEmpty ? " " : part.text,
+                                 wordIndex: unit.wordIndex, startsWord: p == 0))
+            }
+        }
+        return out
+    }
+
     var body: some View {
-        let chords = line.hasChords
-        FlowLayout(wordSpacing: 7, rowSpacing: 4, continuationIndent: 18) {
-            ForEach(Array(line.units.enumerated()), id: \.offset) { _, unit in
-                WordView(unit: unit, showChords: chords, transpose: transpose, flats: flats,
-                         highlight: highlight(unit.wordIndex), geometry: geometry)
-                    .contentShape(Rectangle())
-                    .onTapGesture { if let w = unit.wordIndex { onTapWord(w) } }
+        ChordLineLayout(wordSpacing: 7, chordGap: 8, rowSpacing: 4, continuationIndent: 18) {
+            ForEach(pieces) { piece in
+                if piece.isChord {
+                    Text(piece.text)
+                        .font(Style.chord)
+                        .foregroundStyle(Style.chordColor)
+                        .fixedSize()
+                        .layoutValue(key: PieceInfo.self, value: .init(unit: piece.unit, isChord: true))
+                } else {
+                    let color = highlight(piece.wordIndex)
+                    Text(piece.text)
+                        .font(Style.lyric)
+                        .foregroundStyle(color)
+                        .animation(.easeOut(duration: 0.25), value: color)
+                        .fixedSize()
+                        .contentShape(Rectangle())
+                        .onTapGesture { if let w = piece.wordIndex { onTapWord(w) } }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("song")) } action: { frame in
+                            if piece.startsWord, let w = piece.wordIndex { geometry.words[w] = frame }
+                        }
+                        .layoutValue(key: PieceInfo.self, value: .init(unit: piece.unit, isChord: false))
+                }
             }
         }
         .padding(.vertical, 3)
@@ -59,45 +109,25 @@ struct LyricLineView: View, Equatable {
     }
 }
 
-private struct WordView: View {
-    let unit: WordUnit
-    let showChords: Bool
-    let transpose: Int
-    let flats: Bool
-    let highlight: Color
-    let geometry: SongGeometry
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            ForEach(Array(unit.parts.enumerated()), id: \.offset) { _, part in
-                VStack(alignment: .leading, spacing: 0) {
-                    if showChords {
-                        Text(part.chord.map { Chord.transpose($0, by: transpose, preferFlats: flats) } ?? " ")
-                            .font(Style.chord)
-                            .foregroundStyle(Style.chordColor)
-                            .padding(.trailing, part.chord == nil ? 0 : 6)
-                            .fixedSize()
-                    }
-                    Text(part.text.isEmpty ? " " : part.text)
-                        .font(Style.lyric)
-                        .fixedSize()
-                        .foregroundStyle(highlight)
-                }
-            }
-        }
-        .animation(.easeOut(duration: 0.25), value: highlight)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("song")) } action: { frame in
-            if let w = unit.wordIndex { geometry.words[w] = frame }
-        }
-    }
+private struct PieceInfo: LayoutValueKey {
+    static let defaultValue = Value(unit: 0, isChord: false)
+    struct Value { var unit: Int; var isChord: Bool }
 }
 
-/// Lays words out left to right, wrapping to new rows; wrapped rows are
-/// indented so a continuation reads as one lyric line.
-struct FlowLayout: Layout {
+/// Lays out a lyric line: text runs on as plain text, and each chord sits
+/// over the start of its text, hanging over whatever follows. Text is only
+/// pushed right when a chord would otherwise run into the previous chord.
+/// Words wrap as a whole; wrapped rows are indented.
+private struct ChordLineLayout: Layout {
     var wordSpacing: CGFloat
+    var chordGap: CGFloat
     var rowSpacing: CGFloat
     var continuationIndent: CGFloat
+
+    private struct Placed {
+        var points: [CGPoint]
+        var size: CGSize
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         arrange(width: proposal.width ?? .infinity, subviews: subviews).size
@@ -105,27 +135,121 @@ struct FlowLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let placed = arrange(width: bounds.width, subviews: subviews)
-        for (sub, point) in zip(subviews, placed.points) {
-            sub.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+        for (sub, p) in zip(subviews, placed.points) {
+            sub.place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified)
         }
     }
 
-    private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, points: [CGPoint]) {
-        var points: [CGPoint] = []
-        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, maxX: CGFloat = 0
-        for sub in subviews {
-            let size = sub.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width {
-                x = continuationIndent
-                y += rowHeight + rowSpacing
-                rowHeight = 0
-            }
-            points.append(CGPoint(x: x, y: y))
-            x += size.width
-            maxX = max(maxX, x)
-            x += wordSpacing
-            rowHeight = max(rowHeight, size.height)
+    private func arrange(width: CGFloat, subviews: Subviews) -> Placed {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let info = subviews.map { $0[PieceInfo.self] }
+        let chordHeight = zip(sizes, info).filter { $0.1.isChord }.map(\.0.height).max() ?? 0
+        let textHeight = zip(sizes, info).filter { !$0.1.isChord }.map(\.0.height).max() ?? 0
+        let rowHeight = chordHeight + textHeight
+
+        // Group subview indices by word unit.
+        var units: [[Int]] = []
+        for i in subviews.indices {
+            if i == 0 || info[i].unit != info[i - 1].unit { units.append([]) }
+            units[units.count - 1].append(i)
         }
-        return (CGSize(width: min(maxX, width), height: y + rowHeight), points)
+
+        var points = Array(repeating: CGPoint.zero, count: subviews.count)
+        var row = 0
+        var x: CGFloat = 0
+        var chordEnd = -CGFloat.infinity
+        var widest: CGFloat = 0
+        var rowEmpty = true
+
+        // Places one word starting at `start`; returns positions and extents.
+        func fit(_ unit: [Int], start: CGFloat, after prevChordEnd: CGFloat)
+            -> (xs: [Int: CGFloat], end: CGFloat, chordEnd: CGFloat) {
+            var xs: [Int: CGFloat] = [:]
+            var cursor = start, lastChordEnd = prevChordEnd, pendingChord: Int?
+            for i in unit {
+                if info[i].isChord { pendingChord = i; continue }
+                if let c = pendingChord {
+                    cursor = max(cursor, lastChordEnd + chordGap)
+                    xs[c] = cursor
+                    lastChordEnd = cursor + sizes[c].width
+                    pendingChord = nil
+                }
+                xs[i] = cursor
+                cursor += sizes[i].width
+            }
+            return (xs, max(cursor, lastChordEnd), lastChordEnd)
+        }
+
+        for unit in units {
+            var placed = fit(unit, start: x, after: chordEnd)
+            if !rowEmpty, placed.end > width {
+                row += 1
+                x = continuationIndent
+                chordEnd = -.infinity
+                placed = fit(unit, start: x, after: chordEnd)
+            }
+            let y = CGFloat(row) * (rowHeight + rowSpacing)
+            for (i, px) in placed.xs {
+                points[i] = CGPoint(x: px, y: info[i].isChord ? y : y + chordHeight)
+            }
+            let textEnd = unit.filter { !info[$0].isChord }.map { placed.xs[$0]! + sizes[$0].width }.max() ?? x
+            widest = max(widest, placed.end)
+            chordEnd = placed.chordEnd
+            x = textEnd + wordSpacing
+            rowEmpty = false
+        }
+        let height = units.isEmpty ? 0 : CGFloat(row + 1) * rowHeight + CGFloat(row) * rowSpacing
+        return Placed(points: points, size: CGSize(width: min(widest, width), height: height))
+    }
+}
+
+/// Calls `onFrame` with the frame duration on every display refresh.
+final class FrameTicker: NSObject {
+    var onFrame: ((Double) -> Void)?
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+
+    func start() {
+        stop()
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        last = 0
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let dt = last == 0 ? 1.0 / 60 : link.timestamp - last
+        last = link.timestamp
+        onFrame?(min(dt, 0.1))
+    }
+}
+
+/// Finds the UIScrollView that hosts this view.
+struct ScrollViewFinder: UIViewRepresentable {
+    let found: (UIScrollView) -> Void
+
+    func makeUIView(context: Context) -> FinderView { FinderView(found: found) }
+    func updateUIView(_ view: FinderView, context: Context) {}
+
+    final class FinderView: UIView {
+        let found: (UIScrollView) -> Void
+        init(found: @escaping (UIScrollView) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            var v = superview
+            while let view = v, !(view is UIScrollView) { v = view.superview }
+            if let sv = v as? UIScrollView { found(sv) }
+        }
     }
 }

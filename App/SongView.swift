@@ -15,6 +15,7 @@ struct SongView: View {
     @State private var userScrolling = false
     @State private var simulation: Task<Void, Never>?
     @State private var log: SessionLog?
+    @State private var ticker = FrameTicker()
     @Environment(\.scenePhase) private var scenePhase
 
     init(song: Song) {
@@ -38,14 +39,15 @@ struct SongView: View {
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .coordinateSpace(.named("song"))
+            .background(ScrollViewFinder { geometry.scrollView = $0 })
         }
         .scrollPosition($scroll)
         .onScrollGeometryChange(for: [CGFloat].self) { g in
             [g.contentOffset.y + g.contentInsets.top,
-             g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom,
-             g.contentSize.height, g.contentInsets.top]
+             g.containerSize.height,   // already excludes the insets
+             g.contentSize.height, g.contentInsets.top, g.contentSize.width]
         } action: { _, v in
-            geometry.visibleTop = v[0]; geometry.visibleHeight = v[1]; geometry.contentHeight = v[2]; geometry.insetTop = v[3]
+            geometry.visibleTop = v[0]; geometry.visibleHeight = v[1]; geometry.contentHeight = v[2]; geometry.insetTop = v[3]; geometry.contentWidth = v[4]
         }
         .onScrollPhaseChange { _, phase in
             switch phase {
@@ -62,6 +64,8 @@ struct SongView: View {
         .toolbar { menu }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
+            ticker.onFrame = { scrollTick($0) }
+            ticker.start()
             log = SessionLog(songID: song.id)
             log?.log("open", ["song": song.id, "words": song.words.count, "transpose": transpose,
                               "voiceIsolation": listener.voiceIsolation,
@@ -74,12 +78,13 @@ struct SongView: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            ticker.stop()
             log?.log("close", ["position": position])
             simulation?.cancel()
             listener.stop()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { if listener.state == .off { startListening() } }
+            if phase == .active { if listener.state == .off, simulation == nil { startListening() } }
             else if phase == .background { listener.stop() }
         }
         .onChange(of: transpose) { _, t in
@@ -144,7 +149,6 @@ struct SongView: View {
         if moved {
             position = follower.position
             anchor = follower.anchor
-            autoScroll()
         }
         heard = follower.heard
     }
@@ -164,16 +168,37 @@ struct SongView: View {
         followFrom(first ?? song.words.count, reason: "swipe")
     }
 
-    /// Once the current word passes the middle of the screen, ease it back
-    /// up to the middle.
-    private func autoScroll() {
-        guard !userScrolling, position >= 0, let frame = geometry.words[position] else { return }
+    /// Called every frame. Scrolls continuously at a speed proportional to
+    /// how far the last sung word is below the middle of the screen, so the
+    /// song glides along with the singing instead of stepping line by line.
+    /// The word's height is interpolated across its row by how far along the
+    /// row it is, so progress within a line already starts the scroll.
+    private func scrollTick(_ dt: Double) {
         let g = geometry
-        let middle = g.visibleTop + g.visibleHeight * 0.5
-        guard frame.midY > middle || frame.minY < g.visibleTop else { return }
-        let top = min(max(0, frame.midY - g.visibleHeight * 0.5), max(0, g.contentHeight - g.visibleHeight))
-        log?.log("autoscroll", ["word": position, "from": Double(g.visibleTop), "to": Double(top)])
-        withAnimation(.easeInOut(duration: 0.9)) { scroll.scrollTo(y: top - g.insetTop) }
+        guard let sv = g.scrollView, !userScrolling, !sv.isTracking, !sv.isDecelerating,
+              position >= 0, let frame = g.words[position] else {
+            g.velocity = 0
+            g.scrollY = nil
+            return
+        }
+        let inset = sv.adjustedContentInset
+        let height = sv.bounds.height - inset.top - inset.bottom
+        // Keep our own sub-pixel position; contentOffset rounds to pixels,
+        // which would stall a slow scroll.
+        let top = g.scrollY ?? (sv.contentOffset.y + inset.top)
+        let rowStep = frame.height * 2.2      // chord row + lyric row + spacing
+        let along = min(max(frame.midX / max(sv.contentSize.width, 1), 0), 1)
+        let y = frame.midY + (along - 0.5) * rowStep
+        let error = y - (top + height * 0.5)
+        // Never scroll back up for a word above the middle, unless it's
+        // off the top of the screen.
+        let wanted: Double = (error > 0 || frame.minY < top) ? Double(error) * 1.1 : 0
+        g.velocity += (min(max(wanted, -2500), 2500) - g.velocity) * min(1, dt * 3)
+        guard abs(g.velocity) > 0.5 else { g.scrollY = nil; return }
+        let maxTop = max(0, sv.contentSize.height - height)
+        let next = min(max(0, top + CGFloat(g.velocity * dt)), maxTop)
+        g.scrollY = next
+        sv.contentOffset.y = next - inset.top
     }
 
     // MARK: Controls
@@ -190,12 +215,12 @@ struct SongView: View {
                 .lineLimit(1).truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 0) {
-                Button { transpose -= 1 } label: { Image(systemName: "minus").frame(width: 36, height: 36) }
+                Button { transpose = transpose - 1 <= -12 ? 0 : transpose - 1 } label: { Image(systemName: "minus").frame(width: 36, height: 36) }
                 Text(transpose == 0 ? "0" : transpose > 0 ? "+\(transpose)" : "\(transpose)")
                     .font(.body.monospacedDigit().bold()).foregroundStyle(Style.chordColor)
                     .frame(minWidth: 30)
                     .onTapGesture(count: 2) { transpose = 0 }
-                Button { transpose += 1 } label: { Image(systemName: "plus").frame(width: 36, height: 36) }
+                Button { transpose = transpose + 1 >= 12 ? 0 : transpose + 1 } label: { Image(systemName: "plus").frame(width: 36, height: 36) }
             }
             .buttonStyle(.borderless)
         }
