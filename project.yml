@@ -26,6 +26,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chriswa.chordy
         PRODUCT_NAME: Chordy
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Chordy
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
