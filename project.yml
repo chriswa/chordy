@@ -1,0 +1,38 @@
+name: Chordy
+options:
+  bundleIdPrefix: com.chriswa
+  deploymentTarget:
+    iOS: "27.0"
+packages:
+  ChordyCore:
+    path: .
+settings:
+  base:
+    DEVELOPMENT_TEAM: YOUR_TEAM_ID
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Chordy:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - path: Songs
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chriswa.chordy
+        PRODUCT_NAME: Chordy
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Chordy
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Chordy listens to you sing so it can follow along in the lyrics. Audio stays on your phone.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Chordy turns your singing into text on your phone to follow along in the lyrics.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - package: ChordyCore

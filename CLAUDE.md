@@ -1,0 +1,20 @@
+# Chordy
+
+iPhone app that shows lyrics with chords and follows along as you sing, using
+on-device speech recognition. Dev builds only, installed over Wi-Fi.
+
+- `ChordyCore` (Swift package at the repo root): ChordPro parsing, chord
+  transposition, and `LyricFollower`, which aligns noisy transcripts to the
+  lyrics. `swift test` runs on the Mac; the follower tests simulate a sloppy
+  singer and are the place to tune matching.
+- `App/`: SwiftUI app (XcodeGen, `project.yml`). Speech is `SpeechAnalyzer` +
+  `SpeechTranscriber` (iOS 26+), mic converted with `AnalyzerInputConverter`.
+- `Songs/*.cho`: the song library, bundled into the app. ChordPro with inline
+  chords; each chord sits before the lyric character its left edge was over.
+  Add songs with `/add-song <url>`; `scripts/to-chordpro.py` converts
+  chords-over-lyrics text.
+- `scripts/deploy.sh`: build and install on the phone. Debug builds also
+  accept `-open <song id> -simulate` to open a song and fake singing, which is
+  how to check scrolling in the simulator.
+- `ScrollPosition.scrollTo(y:)` takes a raw content offset: subtract the top
+  inset from a visible-top position.
