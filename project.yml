@@ -35,5 +35,9 @@ targets:
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Chordy turns your singing into text on your phone to follow along in the lyrics.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: App/Info.plist
+      properties:
+        CADisableMinimumFrameDurationOnPhone: true
     dependencies:
       - package: ChordyCore

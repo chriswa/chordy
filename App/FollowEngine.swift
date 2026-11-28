@@ -1,0 +1,42 @@
+import Foundation
+import ChordyCore
+
+/// Runs the lyric follower off the main thread, so matching never costs the
+/// UI a frame.
+actor FollowEngine {
+    struct Update: Sendable {
+        let generation: Int
+        let from: Int
+        let moved: Bool
+        let position: Int
+        let anchor: Int
+        let heard: String
+        let decision: LyricFollower.Decision
+    }
+
+    private let follower: LyricFollower
+    private var generation = 0
+
+    init(words: [String]) { follower = LyricFollower(words: words) }
+
+    func receive(_ text: String, isFinal: Bool, at time: TimeInterval) -> Update {
+        let from = follower.position
+        let moved = follower.receive(text, isFinal: isFinal, at: time)
+        return Update(generation: generation, from: from, moved: moved, position: follower.position,
+                      anchor: follower.anchor, heard: follower.heard, decision: follower.decision)
+    }
+
+    /// Results computed before a reset come back with an older generation,
+    /// and the view drops them.
+    func reset(to word: Int, generation: Int) {
+        self.generation = generation
+        follower.reset(to: word)
+    }
+}
+
+/// What the recognizer heard, kept apart from the song view's state so the
+/// status line can update on every result without re-rendering the song.
+@MainActor @Observable
+final class HeardText {
+    var text = ""
+}

@@ -4,10 +4,12 @@ import ChordyCore
 struct SongView: View {
     let song: Song
 
-    @State private var follower: LyricFollower
+    @State private var engine: FollowEngine
     @State private var position = -1
     @State private var anchor = 0
-    @State private var heard = ""
+    @State private var generation = 0
+    @State private var heard = HeardText()
+    @State private var inputs: AsyncStream<(String, Bool, TimeInterval)>.Continuation?
     @State private var transpose: Int
     @State private var listener = SpeechListener()
     @State private var scroll = ScrollPosition(edge: .top)
@@ -20,7 +22,7 @@ struct SongView: View {
 
     init(song: Song) {
         self.song = song
-        _follower = State(initialValue: LyricFollower(words: song.words))
+        _engine = State(initialValue: FollowEngine(words: song.words))
         _transpose = State(initialValue: SongPrefs.transpose(song.id))
     }
 
@@ -70,6 +72,7 @@ struct SongView: View {
             log?.log("open", ["song": song.id, "words": song.words.count, "transpose": transpose,
                               "voiceIsolation": listener.voiceIsolation,
                               "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String])
+            startFollowing()
             listener.onResult = { text, isFinal in receive(text, isFinal: isFinal) }
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-simulate") { toggleSimulation(); return }
@@ -82,6 +85,7 @@ struct SongView: View {
             log?.log("close", ["position": position])
             simulation?.cancel()
             listener.stop()
+            inputs?.finish()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { if listener.state == .off, simulation == nil { startListening() } }
@@ -136,29 +140,49 @@ struct SongView: View {
         listener.start(contextualStrings: Array(distinctive.prefix(100)))
     }
 
+    /// Recognizer results go through one stream to the engine, in order;
+    /// matching happens on the engine's actor and only the outcome comes
+    /// back to the main thread.
+    private func startFollowing() {
+        let (stream, continuation) = AsyncStream<(String, Bool, TimeInterval)>.makeStream()
+        inputs = continuation
+        let engine = engine
+        Task { @MainActor in
+            for await (text, isFinal, time) in stream {
+                apply(await engine.receive(text, isFinal: isFinal, at: time), text: text, isFinal: isFinal)
+            }
+        }
+    }
+
     private func receive(_ text: String, isFinal: Bool) {
-        let from = follower.position
-        let moved = follower.receive(text, isFinal: isFinal)
-        let d = follower.decision
+        inputs?.yield((text, isFinal, ProcessInfo.processInfo.systemUptime))
+    }
+
+    private func apply(_ u: FollowEngine.Update, text: String, isFinal: Bool) {
+        let d = u.decision
         log?.log(isFinal ? "final" : "volatile", [
-            "text": text, "from": from, "to": follower.position, "anchor": follower.anchor,
+            "text": text, "from": u.from, "to": u.position, "anchor": u.anchor,
             "outcome": d.outcome, "best": d.best, "score": d.score.map { ($0 * 100).rounded() / 100 },
             "stay": d.stay.map { ($0 * 100).rounded() / 100 },
             "heldFor": d.heldSince.map { ((ProcessInfo.processInfo.systemUptime - $0) * 10).rounded() / 10 },
+            "stale": u.generation != generation ? true : nil,
         ])
-        if moved {
-            position = follower.position
-            anchor = follower.anchor
+        guard u.generation == generation else { return }
+        if u.moved {
+            position = u.position
+            anchor = u.anchor
         }
-        heard = follower.heard
+        heard.text = u.heard
     }
 
     private func followFrom(_ word: Int, reason: String = "tap") {
         log?.log("anchor", ["reason": reason, "word": word, "visibleTop": Double(geometry.visibleTop)])
-        follower.reset(to: word)
-        position = follower.position
-        anchor = follower.anchor
-        heard = ""
+        generation += 1
+        anchor = max(0, min(word, song.words.count))
+        position = anchor - 1
+        heard.text = ""
+        let engine = engine, gen = generation
+        Task { await engine.reset(to: word, generation: gen) }
     }
 
     /// After a swipe, listen for the first line on screen.
@@ -210,9 +234,7 @@ struct SongView: View {
             } label: {
                 micIcon.font(.title3).frame(width: 36, height: 36)
             }
-            Text(statusText)
-                .font(.footnote).foregroundStyle(.secondary)
-                .lineLimit(1).truncationMode(.head)
+            StatusLine(state: listener.state, heard: heard, simulating: simulation != nil)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 0) {
                 Button { transpose = transpose - 1 <= -12 ? 0 : transpose - 1 } label: { Image(systemName: "minus").frame(width: 36, height: 36) }
@@ -237,15 +259,6 @@ struct SongView: View {
         }
     }
 
-    private var statusText: String {
-        switch listener.state {
-        case .off: return simulation == nil ? "Not listening" : heard
-        case .preparing(let m): return m
-        case .listening: return heard.isEmpty ? "Listening…" : heard
-        case .failed(let m): return m
-        }
-    }
-
     private var menu: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
@@ -258,25 +271,22 @@ struct SongView: View {
                     set: { listener.voiceIsolation = $0; if listener.state != .off { startListening() } }))
                 Button("Transpose to original key", systemImage: "arrow.uturn.backward") { transpose = 0 }
                     .disabled(transpose == 0)
-                #if DEBUG
                 Button(simulation == nil ? "Simulate singing" : "Stop simulation", systemImage: "play.circle") {
                     toggleSimulation()
                 }
-                #endif
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
         }
     }
 
-    #if DEBUG
     /// Feeds the lyrics through the follower as a sloppy singer would sound,
     /// to see following and scrolling without singing.
     private func toggleSimulation() {
         log?.log("simulate", ["on": simulation == nil])
         if let s = simulation { s.cancel(); simulation = nil; return }
         listener.stop()
-        let start = max(follower.anchor, follower.position + 1)
+        let start = max(anchor, position + 1)
         let words = song.words
         simulation = Task { @MainActor in
             var pending: [String] = []
@@ -292,5 +302,46 @@ struct SongView: View {
             simulation = nil
         }
     }
-    #endif
+}
+
+/// The line under the song: listener status, or what was just heard.
+private struct StatusLine: View {
+    let state: SpeechListener.State
+    let heard: HeardText
+    let simulating: Bool
+
+    var body: some View {
+        if let message {
+            Text(message)
+                .font(.footnote).foregroundStyle(.secondary)
+                .lineLimit(1)
+        } else {
+            // A ticker: the newest words sit at the right edge and the line
+            // slides left as words arrive, fading out at the left.
+            // An overlay, so the text's width never affects the bar's layout.
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 18, maxHeight: 18)
+                .overlay(alignment: .trailing) {
+                    Text(heard.text)
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .contentTransition(.identity)
+                        .animation(.easeOut(duration: 0.35), value: heard.text)
+                }
+                .clipped()
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.15)],
+                                     startPoint: .leading, endPoint: .trailing))
+        }
+    }
+
+    /// A status message instead of the ticker, if there is one.
+    private var message: String? {
+        switch state {
+        case .off: return simulating ? nil : "Not listening"
+        case .preparing(let m): return m
+        case .listening: return heard.text.isEmpty ? "Listening…" : nil
+        case .failed(let m): return m
+        }
+    }
 }

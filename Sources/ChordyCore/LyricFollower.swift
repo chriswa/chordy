@@ -42,6 +42,10 @@ public final class LyricFollower {
     /// keys[i] + keys[i+1], for one heard word covering two sung ones.
     private let pairKeys: [WordKey]
     private var keyCache: [String: WordKey] = [:]
+    /// Word scores against each lyric index, per heard word (or merged
+    /// pair). Consecutive updates mostly re-hear the same words, so this
+    /// turns most of the alignment into lookups.
+    private var scoreCache: [String: [Float]] = [:]
     private var finalized: [String] = []
     private var volatile: [String] = []
     /// Why the last update did what it did, for logging.
@@ -125,12 +129,12 @@ public final class LyricFollower {
         let gapLyric = 0.5      // the recognizer missed a word
         for i in 1...m {
             for j in 1...n {
-                var hit = h[i - 1][j - 1] + score(hyp[i - 1], lyr[j - 1])
+                var hit = h[i - 1][j - 1] + cached(hyp[i - 1], lo + j - 1, .single)
                 if i >= 2 {   // two heard words for one sung: "cat a" "comb"
-                    hit = max(hit, h[i - 2][j - 1] + score(hypPairs[i - 2], lyr[j - 1], merged: true) - 0.2)
+                    hit = max(hit, h[i - 2][j - 1] + cached(hypPairs[i - 2], lo + j - 1, .heardPair) - 0.2)
                 }
                 if j >= 2 {   // one heard word for two sung: "gonna" / "going to"
-                    hit = max(hit, h[i - 1][j - 2] + score(hyp[i - 1], pairKeys[lo + j - 2], merged: true) - 0.2)
+                    hit = max(hit, h[i - 1][j - 2] + cached(hyp[i - 1], lo + j - 2, .sungPair) - 0.2)
                 }
                 matched[i][j] = hit
                 h[i][j] = max(0, hit, h[i - 1][j] - gapHeard, h[i][j - 1] - gapLyric)
@@ -198,6 +202,22 @@ public final class LyricFollower {
         return k
     }
 
+    private enum Pairing: String { case single = "1", heardPair = "h", sungPair = "s" }
+
+    private func cached(_ heard: WordKey, _ index: Int, _ pairing: Pairing) -> Double {
+        let key = pairing.rawValue + heard.text
+        if let hit = scoreCache[key]?[index], !hit.isNaN { return Double(hit) }
+        let v: Double
+        switch pairing {
+        case .single: v = score(heard, keys[index])
+        case .heardPair: v = score(heard, keys[index], merged: true)
+        case .sungPair: v = score(heard, pairKeys[index], merged: true)
+        }
+        if scoreCache.count > 400, scoreCache[key] == nil { scoreCache = [:] }
+        scoreCache[key, default: Array(repeating: .nan, count: keys.count)][index] = Float(v)
+        return v
+    }
+
     /// `merged`: one side is two words run together. Those are compared by
     /// spelling only and must be close, because sound keys drop h/w/vowels
     /// and "is" would otherwise pass for "is how".
@@ -213,6 +233,7 @@ struct WordKey {
     let norm: [UInt8]
     let sound: [UInt8]
     let weight: Double
+    var text: String { String(decoding: norm, as: UTF8.self) }
 
     init(_ raw: String) {
         self.init(norm: WordKey.normalize(raw))

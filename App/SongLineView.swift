@@ -212,6 +212,8 @@ final class FrameTicker: NSObject {
     func start() {
         stop()
         let link = CADisplayLink(target: self, selector: #selector(tick))
+        // ProMotion: ask for the full 120Hz (needs CADisableMinimumFrameDurationOnPhone).
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -223,8 +225,10 @@ final class FrameTicker: NSObject {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        let dt = last == 0 ? 1.0 / 60 : link.timestamp - last
-        last = link.timestamp
+        // Step to when this frame will be shown, not when the callback ran,
+        // so motion stays even when callbacks jitter.
+        let dt = last == 0 ? link.targetTimestamp - link.timestamp : link.targetTimestamp - last
+        last = link.targetTimestamp
         onFrame?(min(dt, 0.1))
     }
 }
