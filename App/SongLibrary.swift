@@ -1,20 +1,137 @@
 import Foundation
 import ChordyCore
 
-/// The songs bundled from the repo's Songs/ folder. Adding a song means
-/// adding a .cho file and redeploying (see /add-song).
-@Observable
-final class SongLibrary {
-    let songs: [Song]
+/// The song library, served by scripts/server.py on the Mac over the
+/// tailnet. Everything fetched is also saved on the phone, so songs still
+/// open when the Mac can't be reached.
+@MainActor @Observable
+final class SongStore {
+    static let server = URL(string: "https://my-mac.tailnet-name.ts.net:8443")!
 
-    init(bundle: Bundle = .main) {
-        let urls = bundle.urls(forResourcesWithExtension: "cho", subdirectory: "Songs") ?? []
-        songs = urls.compactMap { url in
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-            return ChordPro.parse(text, id: url.deletingPathExtension().lastPathComponent)
-        }
-        .sorted { ($0.title.lowercased(), $0.artist.lowercased()) < ($1.title.lowercased(), $1.artist.lowercased()) }
+    struct Entry: Codable, Identifiable, Hashable {
+        let id: String
+        let title: String
+        let artist: String
+        let added: Double
     }
+
+    /// A song being added on the Mac.
+    struct Job: Codable, Identifiable, Hashable {
+        let id: String
+        let title: String
+        let artist: String
+        let status: String          // queued, adding, failed
+        let error: String?
+    }
+
+    struct SearchResult: Codable, Identifiable, Hashable {
+        let title: String
+        let artist: String
+        let url: String
+        let source: String?
+        let votes: Int?
+        let versions: Int?
+        let inLibrary: Bool?
+        var id: String { url }
+    }
+
+    private(set) var songs: [Entry] = []
+    private(set) var jobs: [Job] = []
+    /// The last refresh couldn't reach the server; `songs` is the saved list.
+    private(set) var offline = false
+    @ObservationIgnored private var polling = false
+
+    private let cache = URL.applicationSupportDirectory.appendingPathComponent("songs", isDirectory: true)
+
+    init() {
+        try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: cache.appendingPathComponent("index.json")),
+           let saved = try? JSONDecoder().decode([Entry].self, from: data) {
+            songs = saved
+        }
+    }
+
+    func refresh() async {
+        struct Listing: Decodable { let songs: [Entry]; let jobs: [Job] }
+        do {
+            let (data, _) = try await request("songs", timeout: 10)
+            let listing = try JSONDecoder().decode(Listing.self, from: data)
+            songs = listing.songs
+            jobs = listing.jobs
+            offline = false
+            try? JSONEncoder().encode(songs).write(to: cache.appendingPathComponent("index.json"))
+            if !jobs.isEmpty { poll() }
+        } catch {
+            offline = true
+        }
+    }
+
+    func song(_ id: String) async throws -> Song {
+        let file = cache.appendingPathComponent("\(id).cho")
+        let text: String
+        do {
+            let (data, _) = try await request("songs/\(id)", timeout: 10)
+            text = String(decoding: data, as: UTF8.self)
+            try? data.write(to: file)
+        } catch {
+            guard let saved = try? String(contentsOf: file, encoding: .utf8) else { throw error }
+            text = saved
+        }
+        return ChordPro.parse(text, id: id)
+    }
+
+    /// Asks Claude on the Mac to find chord sheets. Takes up to a minute.
+    func search(_ query: String) async throws -> [SearchResult] {
+        struct Results: Decodable { let results: [SearchResult] }
+        let (data, _) = try await request("search", body: ["query": query], timeout: 330)
+        return try JSONDecoder().decode(Results.self, from: data).results
+    }
+
+    /// Queues the song to be added; it shows in `jobs` until it's ready.
+    func add(_ result: SearchResult) async throws {
+        _ = try await request("add", body: ["title": result.title, "artist": result.artist, "url": result.url],
+                              timeout: 15)
+        await refresh()
+        poll()
+    }
+
+    func dismiss(_ job: Job) async {
+        _ = try? await request("jobs/\(job.id)", method: "DELETE", timeout: 10)
+        await refresh()
+    }
+
+    /// Refreshes every few seconds while songs are being added.
+    private func poll() {
+        guard !polling else { return }
+        polling = true
+        Task {
+            defer { polling = false }
+            repeat {
+                try? await Task.sleep(for: .seconds(3))
+                await refresh()
+            } while !jobs.isEmpty && !offline
+        }
+    }
+
+    private func request(_ path: String, method: String? = nil, body: [String: String]? = nil,
+                         timeout: TimeInterval) async throws -> (Data, URLResponse) {
+        var req = URLRequest(url: Self.server.appendingPathComponent(path), timeoutInterval: timeout)
+        if let body {
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONEncoder().encode(body)
+        }
+        if let method { req.httpMethod = method }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            struct Failure: Decodable { let error: String }
+            let message = (try? JSONDecoder().decode(Failure.self, from: data))?.error
+            throw ServerError(errorDescription: message ?? "The Mac answered \(http.statusCode).")
+        }
+        return (data, response)
+    }
+
+    struct ServerError: LocalizedError { let errorDescription: String? }
 }
 
 /// Per-song settings, kept on the phone. Observable, so the song list

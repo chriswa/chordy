@@ -19,9 +19,6 @@ targets:
     platform: iOS
     sources:
       - App
-      - path: Songs
-        type: folder
-        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chriswa.chordy
