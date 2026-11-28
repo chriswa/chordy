@@ -120,7 +120,7 @@ struct SongView: View {
             let range = l.wordRange
             LyricLineView(index: i, line: l, transpose: transpose, flats: flats,
                           sung: range.flatMap { sungRange(in: $0) },
-                          current: range.flatMap { $0.contains(position) ? position : nil },
+                          current: range.flatMap { $0.contains(position) && position >= anchor ? position : nil },
                           geometry: geometry, onTapWord: { followFrom($0) })
                 .equatable()
         }
@@ -204,7 +204,7 @@ struct SongView: View {
         let g = geometry
         g.clock += dt
         guard let sv = g.scrollView, !userScrolling, !sv.isTracking, !sv.isDecelerating,
-              position >= 0, let frame = g.words[position] else {
+              position >= anchor, position >= 0, let frame = g.words[position] else {
             g.velocity = 0
             g.scrollY = nil
             g.trail = []
