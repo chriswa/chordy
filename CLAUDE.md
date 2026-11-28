@@ -22,3 +22,7 @@ on-device speech recognition. Dev builds only, installed over Wi-Fi.
   how to check scrolling in the simulator.
 - `ScrollPosition.scrollTo(y:)` takes a raw content offset: subtract the top
   inset from a visible-top position.
+
+## Rules
+
+- Always commit after every change.
