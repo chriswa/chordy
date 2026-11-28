@@ -54,7 +54,7 @@ final class SongStore {
     func refresh() async {
         struct Listing: Decodable { let songs: [Entry]; let jobs: [Job] }
         do {
-            let (data, _) = try await request("songs", timeout: 10)
+            let (data, _) = try await request("songs", timeout: 4)
             let listing = try JSONDecoder().decode(Listing.self, from: data)
             songs = listing.songs
             jobs = listing.jobs
@@ -63,6 +63,7 @@ final class SongStore {
             if !jobs.isEmpty { poll() }
         } catch {
             offline = true
+            poll()
         }
     }
 
@@ -70,7 +71,7 @@ final class SongStore {
         let file = cache.appendingPathComponent("\(id).cho")
         let text: String
         do {
-            let (data, _) = try await request("songs/\(id)", timeout: 10)
+            let (data, _) = try await request("songs/\(id)", timeout: 4)
             text = String(decoding: data, as: UTF8.self)
             try? data.write(to: file)
         } catch {
@@ -100,16 +101,17 @@ final class SongStore {
         await refresh()
     }
 
-    /// Refreshes every few seconds while songs are being added.
+    /// Keeps refreshing: every second while the Mac can't be reached, every
+    /// few seconds while songs are being added.
     private func poll() {
         guard !polling else { return }
         polling = true
         Task {
             defer { polling = false }
             repeat {
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: .seconds(offline ? 1 : 3))
                 await refresh()
-            } while !jobs.isEmpty && !offline
+            } while offline || !jobs.isEmpty
         }
     }
 

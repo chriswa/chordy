@@ -45,14 +45,21 @@ struct SongLoaderView: View {
             if let song {
                 SongView(song: song)
             } else if let error {
-                ContentUnavailableView("Couldn't load the song", systemImage: "wifi.exclamationmark",
-                                       description: Text(error))
+                ContentUnavailableView("Can't reach the Mac", systemImage: "wifi.exclamationmark",
+                                       description: Text("Retrying… (\(error))"))
             } else {
                 ProgressView()
             }
         }
         .task {
-            do { song = try await store.song(id) } catch { self.error = error.localizedDescription }
+            // No saved copy and no Mac: keep trying every second.
+            while song == nil, !Task.isCancelled {
+                do { song = try await store.song(id); error = nil }
+                catch {
+                    self.error = error.localizedDescription
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
         }
     }
 }
