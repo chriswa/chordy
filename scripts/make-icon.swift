@@ -51,15 +51,18 @@ let strings: [(y: CGFloat, width: CGFloat, wound: Bool)] = [
 ]
 let frets: [CGFloat] = [220, 860]
 
-// Pearl inlay between the frets, between the middle strings.
-let inlay = CGRect(x: 430 - 82, y: 520 - 82, width: 164, height: 164)
-ctx.saveGState()
-ctx.setShadow(offset: .zero, blur: 6, color: rgb(0x000000, 0.6))
-ctx.addEllipse(in: inlay)
-ctx.clip()
-linear([rgb(0xfbf6ec), rgb(0xd9e6ee), rgb(0xf1dfe8), rgb(0xe9f2e2), rgb(0xcfc6bb)],
-       [0, 0.3, 0.55, 0.8, 1], from: CGPoint(x: inlay.minX, y: inlay.maxY), to: CGPoint(x: inlay.maxX, y: inlay.minY))
-ctx.restoreGState()
+// Double-dot inlay, centred between the frets and between string pairs.
+let inlayX = (frets[0] + frets[1]) / 2
+for y in [(strings[0].y + strings[1].y) / 2, (strings[2].y + strings[3].y) / 2] {
+    let inlay = CGRect(x: inlayX - 78, y: y - 78, width: 156, height: 156)
+    ctx.saveGState()
+    ctx.setShadow(offset: .zero, blur: 6, color: rgb(0x000000, 0.6))
+    ctx.addEllipse(in: inlay)
+    ctx.clip()
+    linear([rgb(0xf7f8fa), rgb(0xc9d0d8), rgb(0xeef0f4), rgb(0xd6dce3), rgb(0xaab1ba)],
+           [0, 0.3, 0.55, 0.8, 1], from: CGPoint(x: inlay.minX, y: inlay.maxY), to: CGPoint(x: inlay.maxX, y: inlay.minY))
+    ctx.restoreGState()
+}
 
 // Frets: nickel wire with a bright crown.
 for x in frets {
@@ -103,22 +106,6 @@ for s in strings {
     }
     ctx.restoreGState()
 }
-
-// The note being played: the app's chord orange, on the third string, just behind the fret.
-let dot = CGRect(x: 730 - 92, y: 650 - 92, width: 184, height: 184)
-ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 10, height: -16), blur: 26, color: rgb(0x000000, 0.6))
-ctx.setFillColor(rgb(0xff9500))
-ctx.fillEllipse(in: dot)
-ctx.restoreGState()
-ctx.saveGState()
-ctx.addEllipse(in: dot)
-ctx.clip()
-let rg = CGGradient(colorsSpace: cs, colors: [rgb(0xffc266), rgb(0xff9500), rgb(0xe06a00)] as CFArray,
-                    locations: [0, 0.55, 1])!
-ctx.drawRadialGradient(rg, startCenter: CGPoint(x: dot.midX - 40, y: dot.midY + 40), startRadius: 0,
-                       endCenter: CGPoint(x: dot.midX, y: dot.midY), endRadius: 100, options: [.drawsAfterEndLocation])
-ctx.restoreGState()
 
 let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))

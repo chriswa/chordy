@@ -114,23 +114,26 @@ public final class LyricFollower {
         let lyr = Array(keys[lo..<hi])
         let m = hyp.count, n = lyr.count
 
-        // h[i][j]: best local alignment of hyp[..<i] and lyr[..<j] ending at both.
+        // h[i][j]: best local alignment of hyp[..<i] and lyr[..<j].
+        // matched[i][j]: the same, but with lyric word j actually matched by
+        // a heard word. Only those count as places the singer has reached;
+        // otherwise skipping a lyric word (-0.5) next to the expected-word
+        // bonus (+0.6) would let the position creep ahead of the singing.
         var h = Array(repeating: Array(repeating: 0.0, count: n + 1), count: m + 1)
+        var matched = Array(repeating: Array(repeating: -Double.infinity, count: n + 1), count: m + 1)
         let gapHeard = 0.7      // the recognizer invented a word
         let gapLyric = 0.5      // the recognizer missed a word
         for i in 1...m {
             for j in 1...n {
-                var best = 0.0
-                best = max(best, h[i - 1][j - 1] + score(hyp[i - 1], lyr[j - 1]))
-                best = max(best, h[i - 1][j] - gapHeard)
-                best = max(best, h[i][j - 1] - gapLyric)
+                var hit = h[i - 1][j - 1] + score(hyp[i - 1], lyr[j - 1])
                 if i >= 2 {   // two heard words for one sung: "cat a" "comb"
-                    best = max(best, h[i - 2][j - 1] + score(hypPairs[i - 2], lyr[j - 1]) - 0.2)
+                    hit = max(hit, h[i - 2][j - 1] + score(hypPairs[i - 2], lyr[j - 1], merged: true) - 0.2)
                 }
                 if j >= 2 {   // one heard word for two sung: "gonna" / "going to"
-                    best = max(best, h[i - 1][j - 2] + score(hyp[i - 1], pairKeys[lo + j - 2]) - 0.2)
+                    hit = max(hit, h[i - 1][j - 2] + score(hyp[i - 1], pairKeys[lo + j - 2], merged: true) - 0.2)
                 }
-                h[i][j] = best
+                matched[i][j] = hit
+                h[i][j] = max(0, hit, h[i - 1][j] - gapHeard, h[i][j - 1] - gapLyric)
             }
         }
 
@@ -142,7 +145,7 @@ public final class LyricFollower {
                 let index = lo + j - 1
                 let d = index - position
                 guard d != 0 else { continue }
-                var s = h[i][j] - trailing
+                var s = matched[i][j] - trailing
                 if d > 0 {
                     if d <= 3 { s += tuning.expectedBonus }
                     s -= tuning.forwardCostPerWord * Double(max(0, d - 6))
@@ -157,7 +160,7 @@ public final class LyricFollower {
         var stay: Double?
         if position >= 0, position < keys.count {
             let j = position - lo + 1
-            if j >= 1, j <= n { stay = h[m][j] }
+            if j >= 1, j <= n { stay = matched[m][j] }
         }
         decision = Decision(best: bestIndex, score: bestScore.isFinite ? bestScore : nil, stay: stay,
                             outcome: "weak", heldSince: backtrack?.since)
@@ -195,9 +198,12 @@ public final class LyricFollower {
         return k
     }
 
-    private func score(_ heard: WordKey, _ sung: WordKey) -> Double {
-        let sim = heard.similarity(to: sung)
-        guard sim >= 0.5 else { return -0.9 }
+    /// `merged`: one side is two words run together. Those are compared by
+    /// spelling only and must be close, because sound keys drop h/w/vowels
+    /// and "is" would otherwise pass for "is how".
+    private func score(_ heard: WordKey, _ sung: WordKey, merged: Bool = false) -> Double {
+        let sim = merged ? heard.spelledSimilarity(to: sung) : heard.similarity(to: sung)
+        guard sim >= (merged ? 0.75 : 0.5) else { return -0.9 }
         return (2.0 * sim - 0.6) * sung.weight
     }
 }
@@ -221,6 +227,12 @@ struct WordKey {
     }
 
     static func + (a: WordKey, b: WordKey) -> WordKey { WordKey(norm: a.norm + b.norm) }
+
+    func spelledSimilarity(to other: WordKey) -> Double {
+        let longest = max(norm.count, other.norm.count)
+        guard longest > 0 else { return 0 }
+        return 1 - Double(Self.levenshtein(norm, other.norm)) / Double(longest)
+    }
 
     func similarity(to other: WordKey) -> Double {
         if norm == other.norm { return 1 }

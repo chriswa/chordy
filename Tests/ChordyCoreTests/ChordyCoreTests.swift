@@ -200,6 +200,20 @@ struct SplitMix: RandomNumberGenerator {
         #expect(f.position == 29)
     }
 
+    @Test func neverGetsAheadOfTheWordsHeard() throws {
+        // Regression: on the phone, the first five words lit up seven, one
+        // more per repeated update.
+        let song = try loadSong("regina-spektor--on-the-radio")
+        let f = LyricFollower(words: song.words)
+        for k in 1...5 {
+            f.receive(sung(song, 0..<k), isFinal: false)
+            #expect(f.position <= k - 1, "after \(k) words")
+        }
+        for _ in 0..<5 { f.receive(sung(song, 0..<5), isFinal: false) }
+        f.receive(sung(song, 0..<5), isFinal: true)
+        #expect(f.position == 4)
+    }
+
     @Test func ignoresChatter() throws {
         let song = try loadSong("regina-spektor--on-the-radio")
         let f = LyricFollower(words: song.words)
