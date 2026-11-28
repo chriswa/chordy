@@ -23,6 +23,10 @@ final class SongGeometry {
     var contentWidth: CGFloat = 0
     /// Auto-scroll speed in points per second, smoothed between frames.
     var velocity: Double = 0
+    /// Seconds of auto-scroll ticks, and the sung word's height sampled
+    /// over the last few, for the singing pace.
+    var clock: Double = 0
+    var trail: [(t: Double, y: Double)] = []
     /// Auto-scroll's own visible top while it's moving.
     var scrollY: CGFloat?
     /// The UIScrollView under the SwiftUI ScrollView. Auto-scroll sets its

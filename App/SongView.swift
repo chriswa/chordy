@@ -192,17 +192,22 @@ struct SongView: View {
         followFrom(first ?? song.words.count, reason: "swipe")
     }
 
-    /// Called every frame. Scrolls continuously at a speed proportional to
-    /// how far the last sung word is below the middle of the screen, so the
-    /// song glides along with the singing instead of stepping line by line.
-    /// The word's height is interpolated across its row by how far along the
-    /// row it is, so progress within a line already starts the scroll.
+    /// Called every frame. The scroll runs at the singing pace (how fast
+    /// the last sung word has moved down the page over the last few
+    /// seconds), plus a gentle pull toward the middle of the screen. So it
+    /// holds a steady speed through a verse, and when the singing slows or
+    /// stops it eases off gradually, overshooting above the middle rather
+    /// than braking to land on it. The word's height is interpolated across
+    /// its row by how far along the row it is, so progress within a line
+    /// counts.
     private func scrollTick(_ dt: Double) {
         let g = geometry
+        g.clock += dt
         guard let sv = g.scrollView, !userScrolling, !sv.isTracking, !sv.isDecelerating,
               position >= 0, let frame = g.words[position] else {
             g.velocity = 0
             g.scrollY = nil
+            g.trail = []
             return
         }
         let inset = sv.adjustedContentInset
@@ -212,12 +217,25 @@ struct SongView: View {
         let top = g.scrollY ?? (sv.contentOffset.y + inset.top)
         let rowStep = frame.height * 2.2      // chord row + lyric row + spacing
         let along = min(max(frame.midX / max(sv.contentSize.width, 1), 0), 1)
-        let y = frame.midY + (along - 0.5) * rowStep
-        let error = y - (top + height * 0.5)
-        // Never scroll back up for a word above the middle, unless it's
-        // off the top of the screen.
-        let wanted: Double = (error > 0 || frame.minY < top) ? Double(error) * 1.1 : 0
-        g.velocity += (min(max(wanted, -2500), 2500) - g.velocity) * min(1, dt * 3)
+        let y = Double(frame.midY + (along - 0.5) * rowStep)
+
+        // Singing pace over the last `window` seconds. A move back (a new
+        // anchor) starts the history over.
+        let window = 6.0
+        if let last = g.trail.last, y < last.y - 1 { g.trail = [] }
+        if g.trail.last.map({ g.clock - $0.t >= 0.1 }) ?? true { g.trail.append((g.clock, y)) }
+        while let first = g.trail.first, g.clock - first.t > window { g.trail.removeFirst() }
+        let pace = g.trail.first.map { max(0, (y - $0.y) / max(g.clock - $0.t, 2)) } ?? 0
+
+        let error = y - Double(top + height * 0.5)
+        var wanted: Double
+        if frame.minY < top {
+            wanted = error * 1.5                         // off the top: scroll back to it
+        } else {
+            wanted = max(0, pace + 0.35 * error)         // never back up otherwise
+        }
+        wanted = min(max(wanted, -2500), 2500)
+        g.velocity += (wanted - g.velocity) * min(1, dt * 1.5)
         guard abs(g.velocity) > 0.5 else { g.scrollY = nil; return }
         let maxTop = max(0, sv.contentSize.height - height)
         let next = min(max(0, top + CGFloat(g.velocity * dt)), maxTop)
