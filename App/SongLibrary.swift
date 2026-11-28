@@ -96,6 +96,16 @@ final class SongStore {
         poll()
     }
 
+    /// Deletes the song on the Mac (which commits the deletion) and here.
+    /// It leaves the list at once; if the Mac can't be reached, the next
+    /// refresh brings it back.
+    func delete(_ song: Entry) async {
+        songs.removeAll { $0.id == song.id }
+        try? FileManager.default.removeItem(at: cache.appendingPathComponent("\(song.id).cho"))
+        _ = try? await request("songs/\(song.id)", method: "DELETE", timeout: 10)
+        await refresh()
+    }
+
     func dismiss(_ job: Job) async {
         _ = try? await request("jobs/\(job.id)", method: "DELETE", timeout: 10)
         await refresh()

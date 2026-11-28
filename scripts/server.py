@@ -6,6 +6,7 @@
   GET    /songs/<id>   the song's ChordPro text
   POST   /search       {"query": "..."} → {"results": [...]}  (runs /find-song; ~1 min)
   POST   /add          {"title", "artist", "url"} → {"job": {...}}  (queues /add-song)
+  DELETE /songs/<id>   delete a song (and commit the deletion)
   DELETE /jobs/<id>    forget a failed add
 
 Searches and adds run `claude -p` in this repo. Adds run one at a time,
@@ -54,11 +55,40 @@ def song_summary(path: Path) -> dict:
             "added": getattr(st, "st_birthtime", st.st_mtime)}
 
 
+def song_ids() -> set:
+    return {p.stem for p in SONGS.glob("*.cho")}
+
+
 def list_songs() -> dict:
-    songs = sorted((song_summary(p) for p in SONGS.glob("*.cho")), key=lambda s: -s["added"])
     with jobs_lock:
         pending = sorted(jobs.values(), key=lambda j: -j["started"])
-    return {"songs": songs, "jobs": pending}
+        # A song written by an add that hasn't finished stays hidden: the job's
+        # row stands for it until then, so the list never shows both.
+        hidden = set()
+        for j in pending:
+            if j["status"] == "adding":
+                hidden |= song_ids() - j["before"]
+    songs = sorted((song_summary(p) for p in SONGS.glob("*.cho") if p.stem not in hidden),
+                   key=lambda s: -s["added"])
+    public = [{k: v for k, v in j.items() if k != "before"} for j in pending]
+    return {"songs": songs, "jobs": public}
+
+
+git_lock = threading.Lock()
+
+
+def delete_song(song_id: str):
+    path = SONGS / f"{song_id}.cho"
+    with git_lock:
+        tracked = subprocess.run(["git", "ls-files", "--error-unmatch", str(path)], cwd=ROOT,
+                                 capture_output=True).returncode == 0
+        path.unlink()
+        if tracked:
+            rel = str(path.relative_to(ROOT))
+            subprocess.run(["git", "rm", "-q", "--cached", rel], cwd=ROOT, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", f"Delete {song_id} (from the app)", "--", rel],
+                           cwd=ROOT, check=True)
+    log("deleted", song_id)
 
 
 # MARK: claude -p
@@ -109,6 +139,7 @@ def worker():
             if not job:
                 continue
             job["status"] = "adding"
+            job["before"] = song_ids()
         try:
             reply = last_json(claude(
                 f"/add-song {job['url']}  (the app listed it as \"{job['title']}\" by {job['artist']})",
@@ -124,6 +155,7 @@ def worker():
             with jobs_lock:
                 job["status"] = "failed"
                 job["error"] = str(e)[:300]
+                job["before"] = song_ids()
 
 
 # MARK: HTTP
@@ -172,14 +204,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "bad url"})
             job = {"id": uuid.uuid4().hex[:12], "title": str(body.get("title", ""))[:200],
                    "artist": str(body.get("artist", ""))[:200], "url": url,
-                   "status": "queued", "error": None, "started": time.time()}
+                   "status": "queued", "error": None, "started": time.time(), "before": set()}
             with jobs_lock:
                 jobs[job["id"]] = job
             queue.put(job["id"])
-            return self.reply(200, {"job": job})
+            return self.reply(200, {"job": {k: v for k, v in job.items() if k != "before"}})
         self.reply(404, {"error": "not found"})
 
     def do_DELETE(self):
+        m = re.match(r"^/songs/([a-z0-9-]+)$", self.path)
+        if m:
+            if not (SONGS / f"{m.group(1)}.cho").exists():
+                return self.reply(404, {"error": "not found"})
+            try:
+                delete_song(m.group(1))
+                return self.reply(200, {})
+            except Exception as e:  # noqa: BLE001
+                log("delete failed:", e)
+                return self.reply(500, {"error": str(e)[:300]})
         m = re.match(r"^/jobs/([a-f0-9]+)$", self.path)
         with jobs_lock:
             if m and jobs.get(m.group(1), {}).get("status") == "failed":

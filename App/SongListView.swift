@@ -32,6 +32,12 @@ struct SongListView: View {
                     }
                     .padding(.vertical, 2)
                 }
+                // Swipe left to reveal Delete, then tap it.
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        Task { await store.delete(song) }
+                    }
+                }
             }
             if store.offline {
                 Label("Can't reach the Mac. Showing saved songs.", systemImage: "wifi.slash")
@@ -55,7 +61,7 @@ struct SongListView: View {
                     .accessibilityLabel("Add song")
             }
         }
-        .navigationTitle("Songs")
+        .toolbarTitleDisplayMode(.inline)
     }
 }
 
