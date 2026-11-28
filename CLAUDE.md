@@ -9,10 +9,14 @@ on-device speech recognition. Dev builds only, installed over Wi-Fi.
   singer and are the place to tune matching.
 - `App/`: SwiftUI app (XcodeGen, `project.yml`). Speech is `SpeechAnalyzer` +
   `SpeechTranscriber` (iOS 26+), mic converted with `AnalyzerInputConverter`.
-- `Songs/*.cho`: the song library, bundled into the app. ChordPro with inline
-  chords; each chord sits before the lyric character its left edge was over.
-  Add songs with `/add-song <url>`; `scripts/to-chordpro.py` converts
-  chords-over-lyrics text.
+- `Songs/*.cho`: the song library. ChordPro with inline chords; each chord
+  sits before the lyric character its left edge was over. Add songs with
+  `/add-song <url>`; `scripts/to-chordpro.py` converts chords-over-lyrics text.
+- `scripts/server.py`: serves `Songs/` to the app over the tailnet (launchd
+  agent + `tailscale serve` on :8443, set up by `scripts/install-server.sh`;
+  log in `logs/server.log`). The app's Add Song screen calls it, and it runs
+  `claude -p "/find-song …"` and `claude -p "/add-song …"` here. Songs aren't
+  bundled into the app; it caches what it fetches.
 - `scripts/deploy.sh`: build and install on the phone. Debug builds also
   accept `-open <song id> -simulate` to open a song and fake singing, which is
   how to check scrolling in the simulator.
