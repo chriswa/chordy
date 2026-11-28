@@ -17,8 +17,30 @@ final class SongLibrary {
     }
 }
 
-/// Per-song settings, kept on the phone.
-enum SongPrefs {
-    static func transpose(_ id: String) -> Int { UserDefaults.standard.integer(forKey: "transpose.\(id)") }
-    static func setTranspose(_ value: Int, _ id: String) { UserDefaults.standard.set(value, forKey: "transpose.\(id)") }
+/// Per-song settings, kept on the phone. Observable, so the song list
+/// shows a transpose set on the song screen as soon as you come back.
+@Observable
+final class SongPrefs {
+    static let shared = SongPrefs()
+    private var transposes: [String: Int]
+
+    private init() {
+        transposes = UserDefaults.standard.dictionary(forKey: "transposes") as? [String: Int] ?? [:]
+        // Settings from before this store, one key per song.
+        for (key, value) in UserDefaults.standard.dictionaryRepresentation() where key.hasPrefix("transpose.") {
+            let id = String(key.dropFirst("transpose.".count))
+            if transposes[id] == nil, let t = value as? Int, t != 0 { transposes[id] = t }
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        save()
+    }
+
+    func transpose(_ id: String) -> Int { transposes[id] ?? 0 }
+
+    func setTranspose(_ value: Int, _ id: String) {
+        transposes[id] = value == 0 ? nil : value
+        save()
+    }
+
+    private func save() { UserDefaults.standard.set(transposes, forKey: "transposes") }
 }

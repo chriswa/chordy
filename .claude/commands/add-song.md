@@ -19,6 +19,9 @@ For each URL:
    - chord lines containing only chords (and `x2`, `|`, `N.C.`)
    - no site chrome, ads, tab-notation blocks, or chord diagrams
    If the site already gives inline ChordPro, write the `.cho` by hand instead.
+   When a site has several versions of the song, fetch the best-rated few
+   and compare them (chord vocabulary, sections, lyric variants) to decide
+   which is correct; use the others to fix mistakes in the one you pick.
 3. Pipe it through `scripts/to-chordpro.py --title … --artist … --source <url>`
    (add `--capo N` if the page says so). It writes `Songs/<artist>--<title>.cho`.
 4. Read the result and check it against the page: every chord kept, chords on

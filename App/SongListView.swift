@@ -20,7 +20,7 @@ struct SongListView: View {
                     Text(song.title).font(.headline)
                     HStack(spacing: 6) {
                         Text(song.artist)
-                        let t = SongPrefs.transpose(song.id)
+                        let t = SongPrefs.shared.transpose(song.id)
                         if t != 0 { Text(t > 0 ? "+\(t)" : "\(t)").foregroundStyle(.orange) }
                         if let capo = song.capo { Text("capo \(capo)") }
                     }

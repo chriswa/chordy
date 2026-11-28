@@ -23,7 +23,7 @@ struct SongView: View {
     init(song: Song) {
         self.song = song
         _engine = State(initialValue: FollowEngine(words: song.words))
-        _transpose = State(initialValue: SongPrefs.transpose(song.id))
+        _transpose = State(initialValue: SongPrefs.shared.transpose(song.id))
     }
 
     private var flats: Bool { Chord.prefersFlats(firstChord: song.firstChord, transposedBy: transpose) }
@@ -92,7 +92,7 @@ struct SongView: View {
             else if phase == .background { listener.stop() }
         }
         .onChange(of: transpose) { _, t in
-            SongPrefs.setTranspose(t, song.id)
+            SongPrefs.shared.setTranspose(t, song.id)
             log?.log("transpose", ["value": t])
         }
         .onChange(of: listener.state) { _, state in log?.log("listener", ["state": "\(state)"]) }
