@@ -10,7 +10,8 @@ struct SongView: View {
     @State private var generation = 0
     @State private var heard = HeardText()
     @State private var inputs: AsyncStream<(String, Bool, TimeInterval)>.Continuation?
-    @State private var transpose: Int
+    /// Steps around the circle of fifths; + is clockwise (up a fifth).
+    @State private var fifths: Int
     @State private var listener = SpeechListener()
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var geometry = SongGeometry()
@@ -23,9 +24,10 @@ struct SongView: View {
     init(song: Song) {
         self.song = song
         _engine = State(initialValue: FollowEngine(words: song.words))
-        _transpose = State(initialValue: SongPrefs.shared.transpose(song.id))
+        _fifths = State(initialValue: SongPrefs.shared.fifths(song.id))
     }
 
+    private var transpose: Int { SongPrefs.semitones(fifths: fifths) }
     private var flats: Bool { Chord.prefersFlats(firstChord: song.firstChord, transposedBy: transpose) }
 
     var body: some View {
@@ -69,7 +71,7 @@ struct SongView: View {
             ticker.onFrame = { scrollTick($0) }
             ticker.start()
             log = SessionLog(songID: song.id)
-            log?.log("open", ["song": song.id, "words": song.words.count, "transpose": transpose,
+            log?.log("open", ["song": song.id, "words": song.words.count, "fifths": fifths,
                               "voiceIsolation": listener.voiceIsolation,
                               "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String])
             startFollowing()
@@ -91,9 +93,9 @@ struct SongView: View {
             if phase == .active { if listener.state == .off, simulation == nil { startListening() } }
             else if phase == .background { listener.stop() }
         }
-        .onChange(of: transpose) { _, t in
-            SongPrefs.shared.setTranspose(t, song.id)
-            log?.log("transpose", ["value": t])
+        .onChange(of: fifths) { _, t in
+            SongPrefs.shared.setFifths(t, song.id)
+            log?.log("fifths", ["value": t, "semitones": SongPrefs.semitones(fifths: t)])
         }
         .onChange(of: listener.state) { _, state in log?.log("listener", ["state": "\(state)"]) }
         .onChange(of: scenePhase) { _, phase in log?.log("scene", ["phase": "\(phase)"]) }
@@ -255,12 +257,18 @@ struct SongView: View {
             StatusLine(state: listener.state, heard: heard, simulating: simulation != nil)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 0) {
-                Button { transpose = transpose - 1 <= -12 ? 0 : transpose - 1 } label: { Image(systemName: "minus").frame(width: 36, height: 36) }
-                Text(transpose == 0 ? "0" : transpose > 0 ? "+\(transpose)" : "\(transpose)")
+                // Around the circle of fifths: counter-clockwise is up a
+                // fourth, clockwise up a fifth; twelve steps is home again.
+                Button { fifths = fifths - 1 <= -12 ? 0 : fifths - 1 } label: {
+                    Image(systemName: "arrow.counterclockwise").frame(width: 36, height: 36)
+                }
+                Text(fifths == 0 ? "0" : fifths > 0 ? "+\(fifths)" : "\(fifths)")
                     .font(.body.monospacedDigit().bold()).foregroundStyle(Style.chordColor)
                     .frame(minWidth: 30)
-                    .onTapGesture(count: 2) { transpose = 0 }
-                Button { transpose = transpose + 1 >= 12 ? 0 : transpose + 1 } label: { Image(systemName: "plus").frame(width: 36, height: 36) }
+                    .onTapGesture(count: 2) { fifths = 0 }
+                Button { fifths = fifths + 1 >= 12 ? 0 : fifths + 1 } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 36, height: 36)
+                }
             }
             .buttonStyle(.borderless)
         }
@@ -287,8 +295,8 @@ struct SongView: View {
                 Toggle("Voice isolation", systemImage: "person.wave.2", isOn: Binding(
                     get: { listener.voiceIsolation },
                     set: { listener.voiceIsolation = $0; if listener.state != .off { startListening() } }))
-                Button("Transpose to original key", systemImage: "arrow.uturn.backward") { transpose = 0 }
-                    .disabled(transpose == 0)
+                Button("Back to the original key", systemImage: "arrow.uturn.backward") { fifths = 0 }
+                    .disabled(fifths == 0)
                 Button(simulation == nil ? "Simulate singing" : "Stop simulation", systemImage: "play.circle") {
                     toggleSimulation()
                 }

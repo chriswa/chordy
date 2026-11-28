@@ -18,29 +18,39 @@ final class SongLibrary {
 }
 
 /// Per-song settings, kept on the phone. Observable, so the song list
-/// shows a transpose set on the song screen as soon as you come back.
+/// shows a change made on the song screen as soon as you come back.
 @Observable
 final class SongPrefs {
     static let shared = SongPrefs()
-    private var transposes: [String: Int]
+    /// Steps around the circle of fifths, per song; + is clockwise (up a fifth).
+    private var fifths: [String: Int]
 
     private init() {
-        transposes = UserDefaults.standard.dictionary(forKey: "transposes") as? [String: Int] ?? [:]
-        // Settings from before this store, one key per song.
+        fifths = UserDefaults.standard.dictionary(forKey: "fifths") as? [String: Int] ?? [:]
+        // Earlier builds stored semitones. 7 × 7 ≡ 1 (mod 12), so k = 7s
+        // steps lands on the same key as s semitones.
+        var semitones = UserDefaults.standard.dictionary(forKey: "transposes") as? [String: Int] ?? [:]
         for (key, value) in UserDefaults.standard.dictionaryRepresentation() where key.hasPrefix("transpose.") {
-            let id = String(key.dropFirst("transpose.".count))
-            if transposes[id] == nil, let t = value as? Int, t != 0 { transposes[id] = t }
+            if let t = value as? Int { semitones[String(key.dropFirst("transpose.".count))] = t }
             UserDefaults.standard.removeObject(forKey: key)
         }
+        for (id, s) in semitones where fifths[id] == nil {
+            let k = ((7 * s) % 12 + 12) % 12
+            if k != 0 { fifths[id] = k > 6 ? k - 12 : k }
+        }
+        UserDefaults.standard.removeObject(forKey: "transposes")
         save()
     }
 
-    func transpose(_ id: String) -> Int { transposes[id] ?? 0 }
+    func fifths(_ id: String) -> Int { fifths[id] ?? 0 }
 
-    func setTranspose(_ value: Int, _ id: String) {
-        transposes[id] = value == 0 ? nil : value
+    func setFifths(_ value: Int, _ id: String) {
+        fifths[id] = value == 0 ? nil : value
         save()
     }
 
-    private func save() { UserDefaults.standard.set(transposes, forKey: "transposes") }
+    /// Steps around the circle as a transposition in semitones, 0..<12.
+    static func semitones(fifths: Int) -> Int { ((7 * fifths) % 12 + 12) % 12 }
+
+    private func save() { UserDefaults.standard.set(fifths, forKey: "fifths") }
 }
