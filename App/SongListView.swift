@@ -20,8 +20,6 @@ struct SongListView: View {
                     Text(song.title).font(.headline)
                     HStack(spacing: 6) {
                         Text(song.artist)
-                        let t = SongPrefs.shared.fifths(song.id)
-                        if t != 0 { Label(t > 0 ? "+\(t)" : "\(t)", systemImage: "circle.dotted").foregroundStyle(.orange) }
                         if let capo = song.capo { Text("capo \(capo)") }
                     }
                     .font(.subheadline).foregroundStyle(.secondary)
