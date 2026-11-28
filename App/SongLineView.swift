@@ -5,8 +5,8 @@ enum Style {
     static let lyric = Font.system(size: 21)
     static let chord = Font.system(size: 15, weight: .bold)
     static let chordColor = Color.orange
-    static let sung = Color.yellow.opacity(0.35)
-    static let current = Color.yellow.opacity(0.75)
+    static let unsung = Color.primary
+    static let sung = Color.blue
 }
 
 /// Where each word sits, in the song's content coordinates. A plain reference
@@ -51,11 +51,11 @@ struct LyricLineView: View, Equatable {
         .padding(.vertical, 3)
     }
 
-    private func highlight(_ word: Int?) -> Color? {
-        guard let word else { return nil }
-        if word == current { return Style.current }
+    private func highlight(_ word: Int?) -> Color {
+        guard let word else { return Style.unsung }
+        if word == current { return Style.sung }
         if let sung, sung.contains(word) { return Style.sung }
-        return nil
+        return Style.unsung
     }
 }
 
@@ -64,7 +64,7 @@ private struct WordView: View {
     let showChords: Bool
     let transpose: Int
     let flats: Bool
-    let highlight: Color?
+    let highlight: Color
     let geometry: SongGeometry
 
     var body: some View {
@@ -81,7 +81,7 @@ private struct WordView: View {
                     Text(part.text.isEmpty ? " " : part.text)
                         .font(Style.lyric)
                         .fixedSize()
-                        .background(part.text.isEmpty ? nil : highlight)
+                        .foregroundStyle(highlight)
                 }
             }
         }

@@ -22,6 +22,12 @@ public final class LyricFollower {
         public var forwardCostPerWord = 0.02
         public var backwardCost = 1.5
         public var backwardCostPerWord = 0.1
+        /// A jump back only happens once the evidence for it has held this
+        /// long (seconds). Brief backward matches are almost always a
+        /// mishearing that happens to fit an earlier line.
+        public var backtrackDelay: TimeInterval = 5
+        /// Backward evidence lapses if nothing supports it for this long.
+        public var backtrackLapse: TimeInterval = 4
         public init() {}
     }
 
@@ -38,6 +44,21 @@ public final class LyricFollower {
     private var keyCache: [String: WordKey] = [:]
     private var finalized: [String] = []
     private var volatile: [String] = []
+    /// Why the last update did what it did, for logging.
+    public struct Decision: Sendable, Codable {
+        public var best: Int?
+        public var score: Double?
+        /// The alignment score for staying where we are.
+        public var stay: Double?
+        /// What happened: moved, held (a jump back that's waiting), weak
+        /// (best below threshold), stayed (current spot fits better), empty.
+        public var outcome: String
+        public var heldSince: TimeInterval?
+    }
+    public private(set) var decision = Decision(outcome: "none")
+
+    /// A jump back waiting for `backtrackDelay` to pass.
+    private var backtrack: (index: Int, since: TimeInterval, last: TimeInterval)?
 
     public init(words: [String]) {
         self.words = words
@@ -56,13 +77,15 @@ public final class LyricFollower {
         position = anchor - 1
         finalized = []
         volatile = []
+        backtrack = nil
     }
 
     /// Feeds one transcriber result. Volatile results replace the previous
     /// volatile result; a final result commits it. Returns whether `position`
     /// moved.
     @discardableResult
-    public func receive(_ text: String, isFinal: Bool) -> Bool {
+    public func receive(_ text: String, isFinal: Bool,
+                        at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         let heard = Self.tokenize(text)
         if isFinal {
             finalized += heard
@@ -71,7 +94,7 @@ public final class LyricFollower {
         } else {
             volatile = heard
         }
-        return align()
+        return align(at: time)
     }
 
     static func tokenize(_ text: String) -> [String] {
@@ -80,9 +103,10 @@ public final class LyricFollower {
 
     // MARK: Alignment
 
-    private func align() -> Bool {
+    private func align(at time: TimeInterval) -> Bool {
         let hyp = Array((finalized + volatile).suffix(tuning.tail)).map(key).filter { !$0.norm.isEmpty }
         let hypPairs = zip(hyp, hyp.dropFirst()).map { $0 + $1 }
+        decision = Decision(outcome: "empty")
         guard !hyp.isEmpty, !keys.isEmpty else { return false }
         let lo = max(0, position - tuning.lookBack)
         let hi = min(keys.count, max(position, 0) + tuning.lookAhead)
@@ -130,11 +154,34 @@ public final class LyricFollower {
         }
         // Staying put is the default: moving must beat both the threshold and
         // the evidence for the current position.
-        guard bestScore >= tuning.threshold, bestIndex != position else { return false }
+        var stay: Double?
         if position >= 0, position < keys.count {
             let j = position - lo + 1
-            if j >= 1, j <= n, h[m][j] >= bestScore + 0.5 { return false }
+            if j >= 1, j <= n { stay = h[m][j] }
         }
+        decision = Decision(best: bestIndex, score: bestScore.isFinite ? bestScore : nil, stay: stay,
+                            outcome: "weak", heldSince: backtrack?.since)
+        guard bestScore >= tuning.threshold, bestIndex != position else { return false }
+        if let stay, stay >= bestScore + 0.5 { decision.outcome = "stayed"; return false }
+        if bestIndex > position {
+            backtrack = nil
+            position = bestIndex
+            decision.outcome = "moved"
+            decision.heldSince = nil
+            return true
+        }
+        // Backward: hold off until the evidence has persisted, following
+        // the singer as they carry on from the earlier spot.
+        if let b = backtrack, time - b.last <= tuning.backtrackLapse,
+           (b.index - 5)...(b.index + 30) ~= bestIndex {
+            backtrack = (bestIndex, b.since, time)
+        } else {
+            backtrack = (bestIndex, time, time)
+        }
+        decision.heldSince = backtrack?.since
+        guard let b = backtrack, time - b.since >= tuning.backtrackDelay else { decision.outcome = "held"; return false }
+        decision.outcome = "moved"
+        backtrack = nil
         position = bestIndex
         if position < anchor { anchor = position }
         return true

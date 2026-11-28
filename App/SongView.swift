@@ -14,6 +14,7 @@ struct SongView: View {
     @State private var geometry = SongGeometry()
     @State private var userScrolling = false
     @State private var simulation: Task<Void, Never>?
+    @State private var log: SessionLog?
     @Environment(\.scenePhase) private var scenePhase
 
     init(song: Song) {
@@ -61,6 +62,10 @@ struct SongView: View {
         .toolbar { menu }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
+            log = SessionLog(songID: song.id)
+            log?.log("open", ["song": song.id, "words": song.words.count, "transpose": transpose,
+                              "voiceIsolation": listener.voiceIsolation,
+                              "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String])
             listener.onResult = { text, isFinal in receive(text, isFinal: isFinal) }
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-simulate") { toggleSimulation(); return }
@@ -69,6 +74,7 @@ struct SongView: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            log?.log("close", ["position": position])
             simulation?.cancel()
             listener.stop()
         }
@@ -76,7 +82,12 @@ struct SongView: View {
             if phase == .active { if listener.state == .off { startListening() } }
             else if phase == .background { listener.stop() }
         }
-        .onChange(of: transpose) { _, t in SongPrefs.setTranspose(t, song.id) }
+        .onChange(of: transpose) { _, t in
+            SongPrefs.setTranspose(t, song.id)
+            log?.log("transpose", ["value": t])
+        }
+        .onChange(of: listener.state) { _, state in log?.log("listener", ["state": "\(state)"]) }
+        .onChange(of: scenePhase) { _, phase in log?.log("scene", ["phase": "\(phase)"]) }
     }
 
     private var header: some View {
@@ -101,7 +112,7 @@ struct SongView: View {
             LyricLineView(index: i, line: l, transpose: transpose, flats: flats,
                           sung: range.flatMap { sungRange(in: $0) },
                           current: range.flatMap { $0.contains(position) ? position : nil },
-                          geometry: geometry, onTapWord: followFrom)
+                          geometry: geometry, onTapWord: { followFrom($0) })
                 .equatable()
         }
     }
@@ -121,7 +132,16 @@ struct SongView: View {
     }
 
     private func receive(_ text: String, isFinal: Bool) {
-        if follower.receive(text, isFinal: isFinal) {
+        let from = follower.position
+        let moved = follower.receive(text, isFinal: isFinal)
+        let d = follower.decision
+        log?.log(isFinal ? "final" : "volatile", [
+            "text": text, "from": from, "to": follower.position, "anchor": follower.anchor,
+            "outcome": d.outcome, "best": d.best, "score": d.score.map { ($0 * 100).rounded() / 100 },
+            "stay": d.stay.map { ($0 * 100).rounded() / 100 },
+            "heldFor": d.heldSince.map { ((ProcessInfo.processInfo.systemUptime - $0) * 10).rounded() / 10 },
+        ])
+        if moved {
             position = follower.position
             anchor = follower.anchor
             autoScroll()
@@ -129,7 +149,8 @@ struct SongView: View {
         heard = follower.heard
     }
 
-    private func followFrom(_ word: Int) {
+    private func followFrom(_ word: Int, reason: String = "tap") {
+        log?.log("anchor", ["reason": reason, "word": word, "visibleTop": Double(geometry.visibleTop)])
         follower.reset(to: word)
         position = follower.position
         anchor = follower.anchor
@@ -140,7 +161,7 @@ struct SongView: View {
     private func followFromVisibleTop() {
         let top = geometry.visibleTop
         let first = geometry.words.filter { $0.value.minY >= top - 1 }.map(\.key).min()
-        followFrom(first ?? song.words.count)
+        followFrom(first ?? song.words.count, reason: "swipe")
     }
 
     /// Once the current word passes the middle of the screen, ease it back
@@ -151,6 +172,7 @@ struct SongView: View {
         let middle = g.visibleTop + g.visibleHeight * 0.5
         guard frame.midY > middle || frame.minY < g.visibleTop else { return }
         let top = min(max(0, frame.midY - g.visibleHeight * 0.5), max(0, g.contentHeight - g.visibleHeight))
+        log?.log("autoscroll", ["word": position, "from": Double(g.visibleTop), "to": Double(top)])
         withAnimation(.easeInOut(duration: 0.9)) { scroll.scrollTo(y: top - g.insetTop) }
     }
 
@@ -204,7 +226,7 @@ struct SongView: View {
             Menu {
                 Button("Start from the top", systemImage: "arrow.up.to.line") {
                     withAnimation { scroll.scrollTo(edge: .top) }
-                    followFrom(0)
+                    followFrom(0, reason: "top")
                 }
                 Toggle("Voice isolation", systemImage: "person.wave.2", isOn: Binding(
                     get: { listener.voiceIsolation },
@@ -226,6 +248,7 @@ struct SongView: View {
     /// Feeds the lyrics through the follower as a sloppy singer would sound,
     /// to see following and scrolling without singing.
     private func toggleSimulation() {
+        log?.log("simulate", ["on": simulation == nil])
         if let s = simulation { s.cancel(); simulation = nil; return }
         listener.stop()
         let start = max(follower.anchor, follower.position + 1)

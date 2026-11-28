@@ -169,6 +169,37 @@ struct SplitMix: RandomNumberGenerator {
         #expect(f.anchor == verse2)
     }
 
+    /// Words `range` of the song, as the recognizer would report them.
+    func sung(_ song: Song, _ range: Range<Int>) -> String {
+        song.words[range].joined(separator: " ").lowercased()
+    }
+
+    @Test func waitsBeforeJumpingBack() throws {
+        let song = try loadSong("regina-spektor--on-the-radio")
+        let f = LyricFollower(words: song.words)
+        f.receive(sung(song, 0..<30), isFinal: true, at: 0)
+        #expect(f.position == 29)
+        // Singing from back in the verse: not believed at first...
+        f.receive(sung(song, 9..<16), isFinal: true, at: 1)
+        #expect(f.position >= 29)
+        f.receive(sung(song, 16..<19), isFinal: true, at: 3.5)
+        #expect(f.position >= 29)
+        // ...but after five seconds of it, it is.
+        f.receive(sung(song, 19..<22), isFinal: true, at: 6.2)
+        #expect(f.position == 21)
+    }
+
+    @Test func forwardProgressCancelsAJumpBack() throws {
+        let song = try loadSong("regina-spektor--on-the-radio")
+        let f = LyricFollower(words: song.words)
+        f.receive(sung(song, 0..<20), isFinal: true, at: 0)
+        f.receive(sung(song, 9..<14), isFinal: true, at: 1)
+        f.receive(sung(song, 20..<25), isFinal: true, at: 3)
+        #expect(f.position == 24)
+        f.receive(sung(song, 25..<30), isFinal: true, at: 6.5)
+        #expect(f.position == 29)
+    }
+
     @Test func ignoresChatter() throws {
         let song = try loadSong("regina-spektor--on-the-radio")
         let f = LyricFollower(words: song.words)
