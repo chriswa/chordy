@@ -1,5 +1,5 @@
 ---
-description: Import a chord sheet from a URL (any tab site) into Songs/ and push to the phone
+description: Import a chord sheet from a URL (any tab site) into Songs/
 argument-hint: <url> [url ...]
 ---
 
@@ -7,7 +7,8 @@ Add these songs to Chordy: $ARGUMENTS
 
 For each URL:
 
-1. Fetch the page with `curl -sL` and a desktop Safari User-Agent, saved into a
+1. For Ultimate Guitar, `scripts/ug.py sheet URL` and `scripts/ug.py meta URL`
+   give the sheet and its title/artist/capo. Otherwise fetch the page with `curl -sL` and a desktop Safari User-Agent, saved into a
    fresh directory in the scratchpad. If the site blocks curl, use the web-fetch
    agent or Claude in Chrome.
 2. Pull out the chord sheet as **plain text in chords-over-lyrics form**: each
@@ -28,5 +29,14 @@ For each URL:
    the right syllables, sections in order, no stray junk lines. Fix the `.cho`
    by hand if needed.
 
-Then run `scripts/deploy.sh` to build and install on the phone, and commit the
-new `.cho` files.
+Clean up anything the app would mistake for lyrics or chords: credits and
+headers, chord-fingering charts, playing notes after a heading (`[Chorus] (play
+loud)` → `[Chorus (play loud)]`), repeat notes like `(x3)` (write the repeat
+out), and footnote marks. Then commit the new `.cho` files (only those).
+
+The app fetches songs from `scripts/server.py`, so there's nothing to deploy.
+If a song is already in `Songs/`, don't re-import it.
+
+This also runs headless from the Chordy server. End your reply with one line
+of JSON naming each song's file (without `.cho`), e.g.
+`{"ids": ["radiohead--creep"]}`, or `{"error": "why"}` if it failed.
