@@ -1,0 +1,29 @@
+---
+description: Import a chord sheet from a URL (any tab site) into Songs/ and push to the phone
+argument-hint: <url> [url ...]
+---
+
+Add these songs to Chordy: $ARGUMENTS
+
+For each URL:
+
+1. Fetch the page with `curl -sL` and a desktop Safari User-Agent, saved into a
+   fresh directory in the scratchpad. If the site blocks curl, use the web-fetch
+   agent or Claude in Chrome.
+2. Pull out the chord sheet as **plain text in chords-over-lyrics form**: each
+   chord line directly above its lyric line, columns preserved exactly. Sites
+   differ (Ultimate Guitar embeds JSON in `.js-store[data-content]` with
+   `[ch]`/`[tab]` markup; others use `<pre>`, spans, or inline `[C]` ChordPro).
+   Whatever the source, normalise to:
+   - section headings as `[Verse 1]`, `[Chorus]`, … on their own line
+   - chord lines containing only chords (and `x2`, `|`, `N.C.`)
+   - no site chrome, ads, tab-notation blocks, or chord diagrams
+   If the site already gives inline ChordPro, write the `.cho` by hand instead.
+3. Pipe it through `scripts/to-chordpro.py --title … --artist … --source <url>`
+   (add `--capo N` if the page says so). It writes `Songs/<artist>--<title>.cho`.
+4. Read the result and check it against the page: every chord kept, chords on
+   the right syllables, sections in order, no stray junk lines. Fix the `.cho`
+   by hand if needed.
+
+Then run `scripts/deploy.sh` to build and install on the phone, and commit the
+new `.cho` files.
