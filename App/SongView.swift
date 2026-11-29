@@ -16,6 +16,9 @@ struct SongView: View {
     @State private var shift: Int
     /// The bar shows the key controls in place of what was heard.
     @State private var transposing = false
+    /// A short note over the key controls, when the heart has nowhere to go.
+    @State private var toast: String?
+    @State private var toastHeight: CGFloat = 36
     @State private var listener = SpeechListener()
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var geometry = SongGeometry()
@@ -113,6 +116,7 @@ struct SongView: View {
             if !Self.debugArgsUsed, let i = args.firstIndex(of: "-chord"), i + 1 < args.count { openChord = args[i + 1] }
             Self.debugArgsUsed = true
             if args.contains("-keys") { transposing = true }   // key controls open
+            if args.contains("-toast") { Task { try? await Task.sleep(for: .seconds(1)); favoriteKey() } }
             if args.contains("-simulate") { toggleSimulation(); return }
             #endif
             startListening()
@@ -151,18 +155,43 @@ struct SongView: View {
         .padding(.bottom, 8)
     }
 
-    /// The heart button: the next key (from the original, upward) where the
-    /// song has the fewest chords that aren't favorites. Again and again
-    /// cycles through the keys that tie. With no favorites in any key, back
-    /// to the original.
-    private func nextFavoriteKey() -> Int {
+    /// The heart button: moves to the next favorite-friendly key, or says
+    /// why it can't.
+    private func favoriteKey() {
+        let next = nextFavoriteKey()
+        if next != shift { shift = next; return }
+        show(hasFavoriteKeys ? "This key already suits your favorite chords best"
+                             : "None of your favorite chords are in this song, in any key")
+    }
+
+    private var songChords: [ChordTones] {
         var chords: [ChordTones] = []
         for line in song.lines {
             guard case .lyrics(let l) = line else { continue }
             for unit in l.units { for part in unit.parts { if let c = part.chord.flatMap(ChordTones.parse) { chords.append(c) } } }
         }
+        return chords
+    }
+
+    /// Whether some key beats another for favorites (otherwise every key ties).
+    private var hasFavoriteKeys: Bool {
+        ChordTones.favoriteKeys(songChords) { InstrumentSettings.shared.isFavorite($0) }.count < 12
+    }
+
+    private func show(_ message: String) {
+        withAnimation(.easeOut(duration: 0.2)) { toast = message }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.2))
+            if toast == message { withAnimation(.easeIn(duration: 0.3)) { toast = nil } }
+        }
+    }
+
+    /// The next key (from the original, upward) where the song has the
+    /// fewest chords that aren't favorites. Again and again cycles through
+    /// the keys that tie. With no favorites in any key, back to the original.
+    private func nextFavoriteKey() -> Int {
         let settings = InstrumentSettings.shared
-        let keys = ChordTones.favoriteKeys(chords) { settings.isFavorite($0) }
+        let keys = ChordTones.favoriteKeys(songChords) { settings.isFavorite($0) }
         guard keys.count < 12 else { return 0 }
         let order = Array(0...6) + Array(-5...(-1))
         let now = order.firstIndex { ($0 + 12) % 12 == transpose } ?? 0
@@ -424,6 +453,21 @@ struct SongView: View {
         .padding(.horizontal, 26).padding(.top, 6)
         .padding(.bottom, -bottomInset / 2)
         .background(.bar)
+        .overlay(alignment: .topTrailing) {
+            if let toast {
+                Text(toast)
+                    .font(.footnote.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(.regularMaterial, in: Capsule())
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                    .padding(.trailing, 16)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toastHeight = $0 }
+                    .offset(y: -toastHeight - 8)   // just above the bar
+                    .transition(.opacity.combined(with: .offset(y: 6)))
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private var shiftLabel: String { shift == 0 ? "0" : shift > 0 ? "+\(shift)" : "\(shift)" }
@@ -433,7 +477,7 @@ struct SongView: View {
     private var keyControls: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
-            Button { shift = nextFavoriteKey() } label: {
+            Button { favoriteKey() } label: {
                 Image(systemName: "heart")
                     .overlay { Image(systemName: "questionmark").font(.system(size: 8, weight: .heavy)).offset(y: -1) }
                     .font(.title3).frame(width: 40, height: 36)
