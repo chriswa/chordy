@@ -78,9 +78,18 @@ public enum VoicingFinder {
                 return o
             }
             var frets = [Int?](repeating: nil, count: n)
-            func visit(_ s: Int) {
+            // Cut off early once a shape has too many gaps or fingers: a
+            // finger for each fret above the window's first, one for that.
+            func visit(_ s: Int, muted: Int, above: Int, atStart: Bool) {
                 if s == n { if let v = score(frets) { out.append(v) }; return }
-                for f in options[s] { frets[s] = f; visit(s + 1) }
+                for f in options[s] {
+                    let m = muted + (f == nil ? 1 : 0)
+                    let a = above + ((f ?? 0) > start ? 1 : 0)
+                    let st = atStart || f == start
+                    guard n - m >= minSounding, a + (st ? 1 : 0) <= 4 else { continue }
+                    frets[s] = f
+                    visit(s + 1, muted: m, above: a, atStart: st)
+                }
             }
             func score(_ frets: [Int?]) -> Scored? {
                 let sounding = frets.indices.filter { frets[$0] != nil }
@@ -117,7 +126,7 @@ public enum VoicingFinder {
                 if (tuning[low] + frets[low]!) % 12 != bassPC { cost += hasBass ? 3.0 : 0.3 }
                 return Scored(voicing: Voicing(frets: frets, fingers: fingers, barres: barre.map { [$0] } ?? []), cost: cost)
             }
-            visit(0)
+            visit(0, muted: 0, above: 0, atStart: false)
         }
         return out
     }

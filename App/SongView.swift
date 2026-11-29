@@ -21,6 +21,12 @@ struct SongView: View {
     @State private var simulation: Task<Void, Never>?
     @State private var log: SessionLog?
     @State private var ticker = FrameTicker()
+    @State private var ripples: [Ripple] = []
+    /// The chord whose fingering page is open.
+    @State private var openChord: String?
+    #if DEBUG
+    @MainActor private static var debugArgsUsed = false
+    #endif
     @Environment(\.scenePhase) private var scenePhase
 
     init(song: Song) {
@@ -46,6 +52,11 @@ struct SongView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .coordinateSpace(.named("song"))
             .background(ScrollViewFinder { geometry.scrollView = $0 })
+            .overlay(alignment: .topLeading) {
+                ForEach(ripples) { RippleView(ripple: $0) }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(coordinateSpace: .named("song")) { tapped($0) }
         }
         .scrollPosition($scroll)
         .onScrollGeometryChange(for: [CGFloat].self) { g in
@@ -69,18 +80,28 @@ struct SongView: View {
         .navigationTitle(song.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { menu }
+        .navigationDestination(item: $openChord) { ChordView(name: $0) }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             ticker.onFrame = { scrollTick($0) }
             ticker.start()
-            log = SessionLog(songID: song.id)
+            // Coming back from a chord keeps the same session log.
+            if log == nil { log = SessionLog(songID: song.id) }
             log?.log("open", ["song": song.id, "words": song.words.count, "fifths": fifths,
                               "voiceIsolation": listener.voiceIsolation,
                               "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String])
             startFollowing()
             listener.onResult = { text, isFinal in receive(text, isFinal: isFinal) }
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-simulate") { toggleSimulation(); return }
+            // `-tap x,y` taps the song at a content point; `-chord C` opens a chord.
+            let args = ProcessInfo.processInfo.arguments
+            if !Self.debugArgsUsed, let i = args.firstIndex(of: "-tap"), i + 1 < args.count {
+                let xy = args[i + 1].split(separator: ",").compactMap { Double($0) }
+                Task { try? await Task.sleep(for: .seconds(1)); tapped(CGPoint(x: xy[0], y: xy[1])) }
+            }
+            if !Self.debugArgsUsed, let i = args.firstIndex(of: "-chord"), i + 1 < args.count { openChord = args[i + 1] }
+            Self.debugArgsUsed = true
+            if args.contains("-simulate") { toggleSimulation(); return }
             #endif
             startListening()
         }
@@ -143,6 +164,44 @@ struct SongView: View {
     private func clip(_ start: Int, _ end: Int, to r: Range<Int>) -> ClosedRange<Int>? {
         let lo = max(start, r.lowerBound), hi = min(end, r.upperBound) - 1
         return lo <= hi ? lo...hi : nil
+    }
+
+    // MARK: Chords
+
+    /// A tap near a chord (within about four characters of it) opens its
+    /// fingering. Either way a ripple shows the tap landed: on the chord, or
+    /// where the finger was.
+    private func tapped(_ point: CGPoint) {
+        let reach: CGFloat = 36
+        let nearest = geometry.chords.values
+            .filter { ChordTones.parse($0.name) != nil }
+            .map { (chord: $0, distance: Self.distance(point, $0.frame)) }
+            .min { $0.distance < $1.distance }
+        guard let nearest, nearest.distance <= reach else {
+            ripple(at: point)
+            return
+        }
+        let frame = nearest.chord.frame
+        ripple(at: CGPoint(x: frame.midX, y: frame.midY))
+        log?.log("chord", ["name": nearest.chord.name])
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            openChord = nearest.chord.name
+        }
+    }
+
+    private func ripple(at point: CGPoint) {
+        let r = Ripple(point: point)
+        ripples.append(r)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            ripples.removeAll { $0.id == r.id }
+        }
+    }
+
+    private static func distance(_ p: CGPoint, _ r: CGRect) -> CGFloat {
+        let dx = max(r.minX - p.x, 0, p.x - r.maxX), dy = max(r.minY - p.y, 0, p.y - r.maxY)
+        return (dx * dx + dy * dy).squareRoot()
     }
 
     // MARK: Following
@@ -395,5 +454,28 @@ private struct StatusLine: View {
         case .listening: return heard.text.isEmpty ? "Listening…" : nil
         case .failed(let m): return m
         }
+    }
+}
+
+struct Ripple: Identifiable {
+    let id = UUID()
+    let point: CGPoint
+}
+
+/// A quick ring spreading out from a tap.
+private struct RippleView: View {
+    let ripple: Ripple
+    @State private var spread = false
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Style.chordColor.opacity(spread ? 0 : 0.25))
+            Circle().stroke(Style.chordColor.opacity(spread ? 0 : 0.8), lineWidth: 2)
+        }
+        .frame(width: 56, height: 56)
+        .scaleEffect(spread ? 1 : 0.2)
+        .position(ripple.point)
+        .allowsHitTesting(false)
+        .onAppear { withAnimation(.easeOut(duration: 0.25)) { spread = true } }
     }
 }

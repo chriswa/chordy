@@ -15,6 +15,8 @@ enum Style {
 /// so that measuring words and scrolling don't re-render the song.
 final class SongGeometry {
     var words: [Int: CGRect] = [:]
+    /// Every chord on the page as shown (transposed), by line and piece.
+    var chords: [String: (frame: CGRect, name: String)] = [:]
     /// Visible region in content coordinates.
     var visibleTop: CGFloat = 0
     var visibleHeight: CGFloat = 0
@@ -88,6 +90,9 @@ struct LyricLineView: View, Equatable {
                         .font(Style.chord)
                         .foregroundStyle(Style.chordColor)
                         .fixedSize()
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("song")) } action: { frame in
+                            geometry.chords["\(index):\(piece.id)"] = (frame, piece.text)
+                        }
                         .layoutValue(key: PieceInfo.self, value: .init(unit: piece.unit, isChord: true))
                 } else {
                     let color = highlight(piece.wordIndex)

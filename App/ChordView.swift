@@ -1,0 +1,438 @@
+import SwiftUI
+import ChordyCore
+
+/// How to play one chord: a chord chart for guitar, ukulele or an
+/// instrument of your own, either from the chord book or built note by note.
+struct ChordView: View {
+    let name: String
+    private let chord: ChordTones?
+    private let settings = InstrumentSettings.shared
+    @State private var editing = false
+    @State private var page = 0
+    @State private var discarding: InstrumentSettings.Kind?
+
+    init(name: String) {
+        self.name = name
+        chord = ChordTones.parse(name)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                Text(name)
+                    .font(.system(size: 64, weight: .bold, design: .rounded))
+                    .foregroundStyle(Style.chordColor)
+                    .lineLimit(1).minimumScaleFactor(0.4)
+                if let chord { toneList(chord) }
+                Picker("Instrument", selection: Binding(get: { settings.kind }, set: { choose($0) })) {
+                    Text("Guitar").tag(InstrumentSettings.Kind.guitar)
+                    Text("Ukulele").tag(InstrumentSettings.Kind.ukulele)
+                    Text("Custom").tag(InstrumentSettings.Kind.custom)
+                }
+                .pickerStyle(.segmented)
+                Picker("Fingering", selection: Binding(get: { settings.mode }, set: { settings.mode = $0 })) {
+                    Text(settings.book == nil ? "Suggested" : "Recommended").tag(InstrumentSettings.Mode.recommended)
+                    Text("Custom").tag(InstrumentSettings.Mode.custom)
+                }
+                .pickerStyle(.segmented)
+                if editing {
+                    editBar.transition(.move(edge: .top).combined(with: .opacity))
+                }
+                if let chord {
+                    content(chord)
+                } else {
+                    ContentUnavailableView("Not a chord I know", systemImage: "questionmark")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if settings.kind == .custom && !editing {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Edit") { withAnimation(.spring(duration: 0.35)) { editing = true } }
+                }
+            }
+        }
+        .confirmationDialog("Discard your custom instrument?",
+                            isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }),
+                            titleVisibility: .visible, presenting: discarding) { kind in
+            Button("Discard and use \(kind == .guitar ? "guitar" : "ukulele")", role: .destructive) {
+                choose(kind, discard: true)
+            }
+        } message: { _ in
+            Text("Its tuning will be lost. Fingerings you built on it come back if you set it up the same way again.")
+        }
+        .onChange(of: settings.tuning) { page = 0 }
+        #if DEBUG
+        // `-fingering custom`, `-instrument ukulele`, `-editing`: for screenshots.
+        .onAppear {
+            let args = ProcessInfo.processInfo.arguments
+            func arg(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+            if let m = arg("-fingering").flatMap(InstrumentSettings.Mode.init) { settings.mode = m }
+            if let k = arg("-instrument").flatMap(InstrumentSettings.Kind.init) { choose(k, discard: true) }
+            if args.contains("-editing") { editing = true }
+        }
+        #endif
+    }
+
+    /// The notes in the chord, each under its role.
+    private func toneList(_ chord: ChordTones) -> some View {
+        HStack(spacing: 14) {
+            ForEach(chord.tones, id: \.interval) { tone in
+                VStack(spacing: 0) {
+                    Text(tone.label).font(.caption.bold()).foregroundStyle(tone.interval == 0 ? Style.chordColor : .secondary)
+                    Text(spell(tone, in: chord)).font(.headline)
+                }
+            }
+        }
+    }
+
+    /// A tone's note name spelled from the root's letter, so Cm has E♭ and
+    /// D has F♯: a third is two letters up, a fifth four, and so on.
+    private func spell(_ tone: ChordTones.Tone, in chord: ChordTones) -> String {
+        let letters = Array("CDEFGAB"), naturals = [0, 2, 4, 5, 7, 9, 11]
+        guard let first = name.first, let r = letters.firstIndex(of: first) else { return Tuning.name(chord.root + tone.interval) }
+        let degree = tone.label.filter(\.isNumber)
+        let steps = ["": 0, "2": 1, "9": 1, "3": 2, "4": 3, "11": 3, "5": 4, "6": 5, "13": 5, "7": 6][degree] ?? 0
+        let letter = (r + steps) % 7
+        let off = ((chord.root + tone.interval - naturals[letter]) % 12 + 18) % 12 - 6
+        guard abs(off) <= 2 else { return Tuning.name(chord.root + tone.interval) }
+        return String(letters[letter]) + (off < 0 ? String(repeating: "♭", count: -off) : String(repeating: "♯", count: off))
+    }
+
+    // MARK: Fingerings
+
+    @ViewBuilder
+    private func content(_ chord: ChordTones) -> some View {
+        let tuning = settings.tuning
+        switch settings.mode {
+        case .recommended:
+            let (shapes, fromBook) = recommended(chord, tuning: tuning)
+            if shapes.isEmpty {
+                ContentUnavailableView("No way to play this", systemImage: "hand.raised",
+                                       description: Text("Nothing within four frets has the notes this chord needs."))
+            } else {
+                let shown = min(page, shapes.count - 1)
+                FretboardView(tuning: tuning, chord: chord, content: .shape(shapes[shown]),
+                              editing: editing, onTune: tune)
+                if shapes.count > 1 {
+                    HStack(spacing: 20) {
+                        Button { page = shown - 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 36) }
+                            .disabled(shown == 0)
+                        Text("\(shown + 1) of \(shapes.count)").font(.subheadline.monospacedDigit())
+                        Button { page = shown + 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 36) }
+                            .disabled(shown == shapes.count - 1)
+                    }
+                }
+                if !fromBook {
+                    Text(settings.book == nil ? "Worked out for your tuning." : "Not in the chord book, so these are worked out.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        case .custom:
+            let selected = selection(chord)
+            FretboardView(tuning: tuning, chord: chord,
+                          content: .build(selected: selected, toggle: { toggle(chord, string: $0, fret: $1) }),
+                          editing: editing, onTune: tune)
+            HStack {
+                Text("Tap the notes to play. Strings with none aren't played.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                Button("Clear") { settings.setFingering([], for: chord) }
+                    .disabled(selected.allSatisfy { $0 == nil })
+            }
+        }
+    }
+
+    private func recommended(_ chord: ChordTones, tuning: [Int]) -> ([Voicing], Bool) {
+        if let book = settings.book {
+            let shapes = ChordLibrary.shared.voicings(for: chord, on: book)
+            if !shapes.isEmpty { return (shapes, true) }
+        }
+        return (Suggestions.voicings(chord, tuning: tuning), false)
+    }
+
+    private func selection(_ chord: ChordTones) -> [Int?] {
+        let n = settings.tuning.count
+        let saved = settings.fingering(for: chord) ?? []
+        return saved.count == n ? saved : Array(repeating: nil, count: n)
+    }
+
+    /// One note per string: tapping another fret on a string moves it there.
+    private func toggle(_ chord: ChordTones, string s: Int, fret: Int) {
+        var frets = selection(chord)
+        frets[s] = frets[s] == fret ? nil : fret
+        settings.setFingering(frets, for: chord)
+    }
+
+    // MARK: Instrument
+
+    private func choose(_ kind: InstrumentSettings.Kind, discard: Bool = false) {
+        if kind == settings.kind {
+            if kind == .custom, !editing { withAnimation(.spring(duration: 0.35)) { editing = true } }
+            return
+        }
+        if kind == .custom {
+            settings.customTuning = settings.customTuning ?? settings.tuning
+            settings.kind = .custom
+            withAnimation(.spring(duration: 0.35)) { editing = true }
+            return
+        }
+        if settings.kind == .custom, !settings.customIsStandard, !discard {
+            discarding = kind
+            return
+        }
+        settings.customTuning = nil
+        settings.kind = kind
+        withAnimation(.spring(duration: 0.35)) { editing = false }
+    }
+
+    private var editBar: some View {
+        let n = settings.tuning.count
+        return HStack(spacing: 10) {
+            Text("Strings").foregroundStyle(.secondary)
+            Button { strings(-1) } label: { Image(systemName: "minus").frame(width: 20, height: 20) }
+                .disabled(n <= 3)
+            Text("\(n)").font(.body.monospacedDigit().bold()).frame(minWidth: 16)
+            Button { strings(+1) } label: { Image(systemName: "plus").frame(width: 20, height: 20) }
+                .disabled(n >= 8)
+            Spacer()
+            Button("Done") { withAnimation(.spring(duration: 0.35)) { editing = false } }
+                .buttonStyle(.borderedProminent)
+        }
+        .buttonStyle(.bordered)
+        .padding(10)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// Strings come and go on the bass side; a new one is a fourth below.
+    private func strings(_ delta: Int) {
+        var t = settings.tuning
+        if delta > 0 { t.insert(max(24, t[0] - 5), at: 0) } else if t.count > 3 { t.removeFirst() }
+        settings.customTuning = t
+    }
+
+    private func tune(_ string: Int, _ delta: Int) {
+        var t = settings.tuning
+        t[string] = min(max(t[string] + delta, 24), 96)
+        settings.customTuning = t
+    }
+}
+
+/// Worked-out voicings, remembered: the search takes a moment on many strings.
+@MainActor private enum Suggestions {
+    static var cache: [String: [Voicing]] = [:]
+
+    static func voicings(_ chord: ChordTones, tuning: [Int]) -> [Voicing] {
+        let key = tuning.map(String.init).joined(separator: ",") + "|" + chord.key
+        if let v = cache[key] { return v }
+        let v = VoicingFinder.voicings(for: chord, tuning: tuning)
+        cache[key] = v
+        return v
+    }
+}
+
+/// A chord chart: strings run down, low string on the left, frets across.
+/// Shows one shape, or every chord tone on the first twelve frets to build
+/// your own. In edit mode each string gets a tuning control above it.
+struct FretboardView: View {
+    enum Content {
+        case shape(Voicing)
+        case build(selected: [Int?], toggle: (Int, Int) -> Void)
+    }
+
+    let tuning: [Int]
+    let chord: ChordTones
+    let content: Content
+    let editing: Bool
+    let onTune: (Int, Int) -> Void
+
+    private let fretHeight: CGFloat = 46
+    private let tuneHeight: CGFloat = 108
+    private let markerHeight: CGFloat = 28
+    private let openHeight: CGFloat = 46
+    private let namesHeight: CGFloat = 28
+
+    private var n: Int { tuning.count }
+    private var building: Bool { if case .build = content { true } else { false } }
+
+    /// The first fret drawn, and how many.
+    private var window: (first: Int, count: Int) {
+        guard case .shape(let v) = content else { return (1, 12) }
+        let fretted = v.frets.compactMap { $0 }.filter { $0 > 0 }
+        guard let lo = fretted.min(), let hi = fretted.max(), hi > 5 else { return (1, 5) }
+        return (lo, max(5, hi - lo + 1))
+    }
+
+    private var nutY: CGFloat { markerHeight + (building ? openHeight : 0) }
+    private var boardHeight: CGFloat { nutY + CGFloat(window.count) * fretHeight + namesHeight }
+
+    var body: some View {
+        GeometryReader { g in
+            let gap = min(56, (g.size.width - 72) / CGFloat(max(n - 1, 1)))
+            let left = (g.size.width - gap * CGFloat(n - 1)) / 2
+            let x = { (s: Int) in left + CGFloat(s) * gap }
+            VStack(spacing: 0) {
+                if editing {
+                    tuningControls(x: x)
+                        .frame(width: g.size.width, height: tuneHeight)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+                board(x: x, gap: gap)
+                    .frame(width: g.size.width, height: boardHeight)
+            }
+        }
+        .frame(height: boardHeight + (editing ? tuneHeight : 0))
+    }
+
+    private func tuningControls(x: @escaping (Int) -> CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<n, id: \.self) { s in
+                VStack(spacing: 4) {
+                    Button { onTune(s, 1) } label: { Image(systemName: "chevron.up").frame(width: 22, height: 22) }
+                    Text(Tuning.name(tuning[s])).font(.headline).frame(height: 24)
+                    Button { onTune(s, -1) } label: { Image(systemName: "chevron.down").frame(width: 22, height: 22) }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .position(x: x(s), y: tuneHeight / 2)
+            }
+        }
+    }
+
+    private func board(x: @escaping (Int) -> CGFloat, gap: CGFloat) -> some View {
+        let (first, count) = window
+        let y = { (fret: Int) in nutY + (CGFloat(fret - first) + 0.5) * fretHeight }
+        let dot = min(gap * 0.72, 32)
+        return ZStack(alignment: .topLeading) {
+            Canvas { ctx, _ in
+                let bottom = nutY + CGFloat(count) * fretHeight
+                for s in 0..<n {
+                    var p = Path()
+                    p.move(to: CGPoint(x: x(s), y: nutY))
+                    p.addLine(to: CGPoint(x: x(s), y: bottom))
+                    // Lower strings are drawn thicker.
+                    ctx.stroke(p, with: .color(.primary.opacity(0.7)),
+                               lineWidth: 1 + CGFloat(max(0, 64 - tuning[s])) / 24)
+                }
+                for k in 0...count {
+                    var p = Path()
+                    let fy = nutY + CGFloat(k) * fretHeight
+                    p.move(to: CGPoint(x: x(0), y: fy))
+                    p.addLine(to: CGPoint(x: x(n - 1), y: fy))
+                    let nut = k == 0 && first == 1
+                    ctx.stroke(p, with: .color(.primary.opacity(nut ? 1 : 0.45)), lineWidth: nut ? 5 : 1)
+                }
+            }
+
+            // Fret numbers down the left.
+            if building {
+                ForEach(1...count, id: \.self) { f in
+                    Text("\(f)").font(.caption2.monospacedDigit())
+                        .foregroundStyle([3, 5, 7, 9, 12].contains(f) ? .secondary : .tertiary)
+                        .position(x: x(0) - 24, y: y(f))
+                }
+            } else if first > 1 {
+                Text("\(first)fr").font(.caption.bold()).foregroundStyle(.secondary)
+                    .position(x: x(0) - 26, y: y(first))
+            }
+
+            switch content {
+            case .shape(let v):
+                shapeMarks(v, x: x, y: y, dot: dot)
+            case .build(let selected, let toggle):
+                buildMarks(selected, toggle: toggle, x: x, y: y, dot: dot, count: count)
+            }
+
+            // Open-string names along the bottom.
+            ForEach(0..<n, id: \.self) { s in
+                Text(Tuning.name(tuning[s])).font(.caption).foregroundStyle(.secondary)
+                    .position(x: x(s), y: boardHeight - namesHeight / 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func shapeMarks(_ v: Voicing, x: @escaping (Int) -> CGFloat, y: @escaping (Int) -> CGFloat, dot: CGFloat) -> some View {
+        ForEach(0..<n, id: \.self) { s in
+            Group {
+                switch v.frets[safe: s] ?? nil {
+                case nil: Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.secondary)
+                case 0?: Circle().stroke(Color.primary, lineWidth: 1.5).frame(width: 13, height: 13)
+                default: EmptyView()
+                }
+            }
+            .position(x: x(s), y: markerHeight / 2)
+        }
+        ForEach(v.barres, id: \.self) { b in
+            if let span = v.barreSpan(b) {
+                Capsule().fill(Color.primary)
+                    .frame(width: x(span.upperBound) - x(span.lowerBound) + dot, height: dot)
+                    .position(x: (x(span.lowerBound) + x(span.upperBound)) / 2, y: y(b))
+            }
+        }
+        ForEach(0..<n, id: \.self) { s in
+            if let f = v.frets[safe: s] ?? nil, f > 0 {
+                let finger = v.fingers[safe: s] ?? 0
+                Circle().fill(Color.primary)
+                    .frame(width: dot, height: dot)
+                    .overlay {
+                        if finger > 0 {
+                            Text("\(finger)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(.systemBackground))
+                        }
+                    }
+                    .position(x: x(s), y: y(f))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func buildMarks(_ selected: [Int?], toggle: @escaping (Int, Int) -> Void,
+                            x: @escaping (Int) -> CGFloat, y: @escaping (Int) -> CGFloat,
+                            dot: CGFloat, count: Int) -> some View {
+        ForEach(0..<n, id: \.self) { s in
+            if selected[safe: s] ?? nil == nil {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.secondary)
+                    .position(x: x(s), y: markerHeight / 2)
+            }
+        }
+        ForEach(0..<n, id: \.self) { s in
+            ForEach(0...count, id: \.self) { f in
+                if let tone = chord.tone(atPitchClass: tuning[s] + f) {
+                    ToneButton(label: tone.label, isRoot: tone.interval == 0,
+                               selected: selected[safe: s] == f, size: dot) { toggle(s, f) }
+                        .position(x: x(s), y: f == 0 ? markerHeight + openHeight / 2 : y(f))
+                }
+            }
+        }
+    }
+}
+
+/// A chord tone you can put a finger on. Unselected it blends into the
+/// page; selected it inverts, so a finished chord reads like a chart.
+private struct ToneButton: View {
+    let label: String
+    let isRoot: Bool
+    let selected: Bool
+    let size: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: label.count > 1 ? 12 : 14, weight: .bold))
+            .foregroundStyle(selected ? Color(.systemBackground) : isRoot ? Style.chordColor : .secondary)
+            .frame(width: size, height: size)
+            .background(Circle().fill(selected ? Color.primary : Color(.systemBackground)))
+            .overlay(Circle().stroke(Color.secondary.opacity(selected ? 0 : 0.4), lineWidth: 1))
+            .contentShape(Circle().inset(by: -6))
+            .onTapGesture(perform: action)
+            .animation(.easeOut(duration: 0.15), value: selected)
+            .sensoryFeedback(.selection, trigger: selected)
+    }
+}
+
+private extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}

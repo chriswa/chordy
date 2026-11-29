@@ -20,6 +20,12 @@ on-device speech recognition. Dev builds only, installed over Wi-Fi.
 - `scripts/deploy.sh`: build and install on the phone. Debug builds also
   accept `-open <song id> -simulate` to open a song and fake singing, which is
   how to check scrolling in the simulator.
+- Tapping near a chord opens `ChordView`: chord charts from chords-db
+  (`Sources/ChordyCore/Resources/chords.json`, rebuilt by
+  `scripts/import-chords-db.py`), `VoicingFinder` for custom tunings, and
+  custom fingerings saved on the phone (`InstrumentSettings`). Debug builds
+  take `-chord <name>`, `-instrument`, `-fingering`, `-editing` and
+  `-tap x,y` to get there without touching the simulator.
 - `ScrollPosition.scrollTo(y:)` takes a raw content offset: subtract the top
   inset from a visible-top position.
 

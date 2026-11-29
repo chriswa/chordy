@@ -102,6 +102,15 @@ private func shape(_ v: Voicing?) -> String {
         #expect(best("Gmaj7", threeString) != "none")
     }
 
+    @Test func eightStringsIsQuick() {
+        let start = Date()
+        let eight = [35, 40, 45, 50, 55, 59, 64, 69]
+        for name in ["C", "F#m7", "Bb9", "Ebmaj7"] {
+            #expect(!VoicingFinder.voicings(for: ChordTones.parse(name)!, tuning: eight).isEmpty)
+        }
+        #expect(Date().timeIntervalSince(start) < 2)
+    }
+
     @Test func fingeringCountsBarres() throws {
         let (fingers, barre) = try #require(VoicingFinder.fingering([1, 3, 3, 2, 1, 1]))
         #expect(barre == 1)
