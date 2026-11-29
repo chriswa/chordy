@@ -10,7 +10,7 @@ Find chord sheets for: $ARGUMENTS
 The Chordy app shows your reply as a list to pick from, so the reply must be
 **only** the JSON described below — no prose, no code fences.
 
-1. Run `scripts/ug.py search "<query>"` (Ultimate Guitar, sorted by votes).
+1. Search Ultimate Guitar with the `ug_search` tool (sorted by votes).
    If the query names an artist, also try the title alone, and title + artist.
 2. If UG has nothing good (no results, or no plausible match), search the web
    for other chord sheet sites and include the best few.
@@ -18,7 +18,7 @@ The Chordy app shows your reply as a list to pick from, so the reply must be
    the best-rated version's URL (most votes, then rating). Different artists
    (covers) are separate entries. Put the original/most popular first, and
    drop entries that clearly aren't the song asked for. At most 12 entries.
-4. Check `Songs/` for songs already in the library and mark them.
+4. Mark songs already in the library (the prompt lists them).
 
 Reply with exactly:
 
