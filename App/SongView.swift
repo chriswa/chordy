@@ -295,7 +295,7 @@ struct SongView: View {
             position = u.position
             anchor = u.anchor
         }
-        heard.text = u.heard
+        heard.words = u.heard
     }
 
     /// Listen from `word` on. `highlightFrom` marks the words from there up
@@ -306,7 +306,7 @@ struct SongView: View {
         let word = max(0, min(word, song.words.count))
         anchor = min(word, max(0, highlightFrom ?? word))
         position = word - 1
-        heard.text = ""
+        heard.words = []
         let engine = engine, gen = generation
         Task { await engine.reset(to: word, highlightFrom: highlightFrom, generation: gen) }
     }
@@ -476,17 +476,24 @@ private struct StatusLine: View {
                 .lineLimit(1)
         } else {
             // A ticker: the newest words sit at the right edge and the line
-            // slides left as words arrive, fading out at the left.
+            // slides left as words arrive, fading out at the left. Each word
+            // keeps its identity, so words dropping off the far end (out of
+            // sight) don't move the rest; only new words push it along.
             // An overlay, so the text's width never affects the bar's layout.
             Color.clear
                 .frame(maxWidth: .infinity, minHeight: 18, maxHeight: 18)
                 .overlay(alignment: .trailing) {
-                    Text(heard.text)
-                        .font(.footnote).foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .contentTransition(.identity)
-                        .animation(.easeOut(duration: 0.35), value: heard.text)
+                    HStack(spacing: 4) {
+                        ForEach(heard.words) { word in
+                            Text(word.text)
+                                // New words slide in from the right with the rest.
+                                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .identity))
+                        }
+                    }
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .animation(.easeOut(duration: 0.35), value: heard.words)
                 }
                 .clipped()
                 .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.15)],
@@ -499,7 +506,7 @@ private struct StatusLine: View {
         switch state {
         case .off: return simulating ? nil : "Not listening"
         case .preparing(let m): return m
-        case .listening: return heard.text.isEmpty ? "Listening…" : nil
+        case .listening: return heard.words.isEmpty ? "Listening…" : nil
         case .failed(let m): return m
         }
     }

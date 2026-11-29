@@ -121,6 +121,22 @@ public final class LyricFollower {
     /// What was heard most recently, for display.
     public var heard: String { (finalized.suffix(12) + volatile).joined(separator: " ") }
 
+    /// The same words, each numbered by its place in everything heard, so a
+    /// display can tell new words from old ones that dropped off the front.
+    public var heardWords: [HeardWord] {
+        let shown = finalized.suffix(12)
+        let start = finalizedCount - shown.count
+        return (Array(shown) + volatile).enumerated().map { HeardWord(id: start + $0.offset, text: $0.element) }
+    }
+
+    public struct HeardWord: Identifiable, Hashable, Sendable {
+        public let id: Int
+        public let text: String
+    }
+
+    /// Words ever finalized. Never reset, so numbers stay unique.
+    private var finalizedCount = 0
+
     /// Start following from `index`, forgetting what was heard before.
     /// `highlightFrom` moves the anchor further back than `index`, so the
     /// words before it count as already sung.
@@ -143,6 +159,7 @@ public final class LyricFollower {
         let heard = Self.tokenize(text)
         if isFinal {
             finalized += heard
+            finalizedCount += heard.count
             volatile = []
             if finalized.count > 60 { finalized.removeFirst(finalized.count - 60) }
         } else {

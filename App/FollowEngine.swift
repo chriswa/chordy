@@ -10,7 +10,7 @@ actor FollowEngine {
         let moved: Bool
         let position: Int
         let anchor: Int
-        let heard: String
+        let heard: [LyricFollower.HeardWord]
         let decision: LyricFollower.Decision
     }
 
@@ -23,7 +23,7 @@ actor FollowEngine {
         let from = follower.position
         let moved = follower.receive(text, isFinal: isFinal, at: time)
         return Update(generation: generation, from: from, moved: moved, position: follower.position,
-                      anchor: follower.anchor, heard: follower.heard, decision: follower.decision)
+                      anchor: follower.anchor, heard: follower.heardWords, decision: follower.decision)
     }
 
     func reach(at time: TimeInterval) -> Int { follower.reach(at: time) }
@@ -40,5 +40,5 @@ actor FollowEngine {
 /// status line can update on every result without re-rendering the song.
 @MainActor @Observable
 final class HeardText {
-    var text = ""
+    var words: [LyricFollower.HeardWord] = []
 }
