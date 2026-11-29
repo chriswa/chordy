@@ -341,7 +341,7 @@ struct FretboardView: View {
     /// Room for the jagged break when the chart starts up the neck.
     /// The break's own strip: the zigzag at its top, the fret badge under
     /// it, and no fret line below, so the strip belongs to the first fret.
-    private var elision: CGFloat { window.first > 1 ? 36 : 0 }
+    private var elision: CGFloat { window.first > 1 ? 54 : 0 }
     private var zigzagY: CGFloat { nutY - elision + 7 }
     private var nutY: CGFloat { markerHeight + (building ? openHeight : 0) + elision }
     private var boardHeight: CGFloat { nutY + CGFloat(window.count) * fretHeight + namesHeight }
@@ -417,11 +417,11 @@ struct FretboardView: View {
                 }
             } else if first > 1 {
                 // On the break: the fret just below it.
-                Text("fret \(first)").font(.caption.bold()).foregroundStyle(.white)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
+                Text("fret \(first)").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 12).frame(height: min(gap * 0.72, 32))
                     .background(Style.chordColor, in: Capsule())
                     .fixedSize()
-                    .position(x: (x(0) + x(n - 1)) / 2, y: zigzagY + 18)
+                    .position(x: (x(0) + x(n - 1)) / 2, y: zigzagY + 25)
             }
 
             switch content {

@@ -17,9 +17,13 @@ final class InstrumentSettings {
     private var fingerings: [String: [Int?]] = [:]
     /// What you last looked at for each chord, by tuning and chord.
     private var choices: [String: Choice] = [:]
-    /// Chords you love to play, any instrument: ChordTones.key → the name
-    /// it was favorited as.
-    private var favorites: [String: String] = [:]
+    /// Chords you love to play, a list per instrument (one for any custom
+    /// tuning): kind → ChordTones.key → the name it was favorited as.
+    private var favoritesByKind: [Kind: [String: String]] = [:]
+    private var favorites: [String: String] {
+        get { favoritesByKind[kind] ?? [:] }
+        set { favoritesByKind[kind] = newValue }
+    }
 
     /// Recommended shape number `variation`, or your own fingering.
     struct Choice: Codable, Equatable {
@@ -112,7 +116,8 @@ final class InstrumentSettings {
         var fingerings: [String: [Int?]]
         var choices: [String: Choice]?
         var favorites: Set<String>?           // earlier builds: keys only
-        var favoriteNames: [String: String]?
+        var favoriteNames: [String: String]?  // earlier builds: one list
+        var favoritesByKind: [Kind: [String: String]]?
     }
 
     private var loading = true
@@ -123,9 +128,15 @@ final class InstrumentSettings {
             kind = saved.kind
             customTuning = saved.customTuning
             choices = saved.choices ?? [:]
-            favorites = saved.favoriteNames ?? [:]
-            for key in saved.favorites ?? [] where favorites[key] == nil {
-                if let name = ChordExplorer.name(forKey: key) { favorites[key] = name }
+            if let byKind = saved.favoritesByKind {
+                favoritesByKind = byKind
+            } else {
+                // One shared list from before: every instrument starts with it.
+                var shared = saved.favoriteNames ?? [:]
+                for key in saved.favorites ?? [] where shared[key] == nil {
+                    if let name = ChordExplorer.name(forKey: key) { shared[key] = name }
+                }
+                for k in Kind.allCases { favoritesByKind[k] = shared }
             }
             fingerings = saved.fingerings
         }
@@ -134,7 +145,7 @@ final class InstrumentSettings {
 
     private func save() {
         guard !loading else { return }
-        let saved = Saved(kind: kind, customTuning: customTuning, fingerings: fingerings, choices: choices, favorites: nil, favoriteNames: favorites)
+        let saved = Saved(kind: kind, customTuning: customTuning, fingerings: fingerings, choices: choices, favorites: nil, favoriteNames: nil, favoritesByKind: favoritesByKind)
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: "instrument") }
     }
 }
