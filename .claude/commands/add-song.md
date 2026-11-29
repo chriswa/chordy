@@ -36,7 +36,3 @@ out), and footnote marks. Then commit the new `.cho` files (only those).
 
 The app fetches songs from `scripts/server.py`, so there's nothing to deploy.
 If a song is already in `Songs/`, don't re-import it.
-
-This also runs headless from the Chordy server. End your reply with one line
-of JSON naming each song's file (without `.cho`), e.g.
-`{"ids": ["radiohead--creep"]}`, or `{"error": "why"}` if it failed.

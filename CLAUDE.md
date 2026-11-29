@@ -15,7 +15,7 @@ on-device speech recognition. Dev builds only, installed over Wi-Fi.
 - `scripts/server.py`: serves `Songs/` to the app over the tailnet (launchd
   agent + `tailscale serve` on :8443, set up by `scripts/install-server.sh`;
   log in `logs/server.log`). The app's Add Song screen calls it, and it runs
-  `claude -p "/find-song …"` and `claude -p "/add-song …"` here. Songs aren't
+  `claude -p "/find-song …"` and `claude -p "/fetch-song …"` here. Songs aren't
   bundled into the app; it caches what it fetches.
 - `scripts/deploy.sh`: build and install on the phone. Debug builds also
   accept `-open <song id> -simulate` to open a song and fake singing, which is
