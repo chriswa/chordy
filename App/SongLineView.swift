@@ -5,8 +5,9 @@ enum Style {
     static let lyric = Font.system(size: 21)
     static let chord = Font.system(size: 15, weight: .bold)
     static let chordColor = Color.orange
-    /// Beyond the follower's reach.
-    static let unsung = Color.primary.opacity(0.6)
+    /// Beyond the follower's reach. The same as `reachable` for now; make
+    /// it gray (say `.primary.opacity(0.6)`) to see the reach.
+    static let unsung = Color.primary
     static let sung = Color.blue
     /// Not sung yet, but within the follower's reach.
     static let reachable = Color.primary
