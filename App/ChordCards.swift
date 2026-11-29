@@ -11,14 +11,14 @@ struct ChordCards: View {
 
     var body: some View {
         let strings = settings.tuning.count
-        let minWidth = max(44, CGFloat(strings - 1) * 8 + 20)
+        let minWidth = max(44, CGFloat(strings - 1) * 8 + 20) * Style.scale
         LazyVGrid(columns: [GridItem(.adaptive(minimum: minWidth), spacing: 6)], spacing: 6) {
             ForEach(names, id: \.self) { name in
                 let chord = ChordTones.parse(name)
                 VStack(spacing: 2) {
                     Text(name).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.6)
                     MiniChart(tuning: settings.tuning, voicing: chord.flatMap { settings.chart(for: $0) })
-                        .frame(height: 62)
+                        .frame(height: 62 * Style.scale)
                 }
                 .padding(.horizontal, 4).padding(.top, 5).padding(.bottom, 4)
                 .frame(maxWidth: .infinity)
@@ -53,7 +53,7 @@ private struct MiniChart: View {
                 return (lo, max(5, hi - lo + 1))
             }()
             let marker: CGFloat = 9
-            let gap = min(9, (size.width - 10) / CGFloat(n - 1))
+            let gap = min(9 * Style.scale, (size.width - 10) / CGFloat(n - 1))
             let left = (size.width - gap * CGFloat(n - 1)) / 2
             let elision: CGFloat = first > 1 ? 15 : 0
             let top = marker + 1 + elision
@@ -200,6 +200,8 @@ struct ChordListView: View {
                 .transaction { $0.animation = nil }
             }
             .padding(16)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
         }
         .navigationTitle("Chords")
         .navigationBarTitleDisplayMode(.inline)

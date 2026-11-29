@@ -2,8 +2,10 @@ import SwiftUI
 import ChordyCore
 
 enum Style {
-    static let lyric = Font.system(size: 21)
-    static let chord = Font.system(size: 15, weight: .bold)
+    /// Bigger on an iPad, which tends to sit further away on a stand.
+    static let scale: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 1.35 : 1
+    static let lyric = Font.system(size: 21 * scale)
+    static let chord = Font.system(size: 15 * scale, weight: .bold)
     static let chordColor = Color.orange
     /// Beyond the follower's reach. The same as `reachable` for now; make
     /// it gray (say `.primary.opacity(0.6)`) to see the reach.
@@ -85,7 +87,8 @@ struct LyricLineView: View, Equatable {
     }
 
     var body: some View {
-        ChordLineLayout(wordSpacing: 7, chordGap: 8, rowSpacing: 4, continuationIndent: 18) {
+        ChordLineLayout(wordSpacing: 7 * Style.scale, chordGap: 8 * Style.scale, rowSpacing: 4 * Style.scale,
+                        continuationIndent: 18 * Style.scale) {
             ForEach(pieces) { piece in
                 if piece.isChord {
                     Text(piece.text)

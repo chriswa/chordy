@@ -31,12 +31,13 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Chordy
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Chordy listens to you sing so it can follow along in the lyrics. Audio stays on your phone.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Chordy turns your singing into text on your phone to follow along in the lyrics.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Chordy gets your songs from your Mac over the local network.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
     info:
       path: App/Info.plist
       properties:

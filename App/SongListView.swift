@@ -79,7 +79,7 @@ struct SongListView: View {
         .overlay {
             if store.songs.isEmpty && store.jobs.isEmpty {
                 ContentUnavailableView("No songs", systemImage: "music.note.list",
-                                       description: Text(store.offline ? "Can't reach the Mac." : "Tap + to add one."))
+                                       description: Text(store.offline ? "Can't reach the Mac." : "Tap Add song to add one."))
             } else if filtered.isEmpty && store.jobs.isEmpty {
                 ContentUnavailableView.search(text: query)
             }

@@ -59,6 +59,9 @@ struct ChordView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
+            // Phone-sized on an iPad: a wide chart is no easier to read.
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

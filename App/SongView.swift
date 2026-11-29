@@ -261,7 +261,7 @@ struct SongView: View {
     /// fingering. Either way a ripple shows the tap landed: on the chord, or
     /// where the finger was.
     private func tapped(_ point: CGPoint) {
-        let reach: CGFloat = 36
+        let reach: CGFloat = 36 * Style.scale
         let nearest = geometry.chords.values
             .filter { ChordTones.parse($0.name) != nil }
             .map { (chord: $0, distance: Self.distance(point, $0.frame)) }
