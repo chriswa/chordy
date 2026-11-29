@@ -12,7 +12,13 @@ final class InstrumentSettings {
 
     var kind: Kind = .guitar { didSet { save() } }
     /// The custom instrument's strings; only kept while `kind` is custom.
-    var customTuning: [Int]? { didSet { save() } }
+    /// Any change to it starts its favorites over.
+    var customTuning: [Int]? {
+        didSet {
+            if customTuning != oldValue { favoritesByKind[.custom] = nil }
+            save()
+        }
+    }
     /// Custom fingerings, by tuning and chord: a fret per string, nil unplayed.
     private var fingerings: [String: [Int?]] = [:]
     /// What you last looked at for each chord, by tuning and chord.
@@ -46,6 +52,23 @@ final class InstrumentSettings {
         case .ukulele: .ukulele
         case .custom: nil
         }
+    }
+
+    /// Switches instrument. Choosing custom starts it from the current
+    /// tuning. Leaving a custom instrument that isn't just guitar or
+    /// ukulele needs `discard`; without it this returns false and changes
+    /// nothing, so the caller can ask first.
+    func select(_ k: Kind, discard: Bool = false) -> Bool {
+        if k == kind { return true }
+        if k == .custom {
+            if customTuning == nil { customTuning = tuning }
+            kind = .custom
+            return true
+        }
+        if kind == .custom, !customIsStandard, !discard { return false }
+        customTuning = nil
+        kind = k
+        return true
     }
 
     /// Whether the custom instrument is just one of the standard ones, so

@@ -14,9 +14,10 @@ struct ChordView: View {
     @State private var editing = false
     @State private var discarding: InstrumentSettings.Kind?
 
-    init(name: String, explore: Bool = false) {
+    init(name: String, explore: Bool = false, editing: Bool = false) {
         _name = State(initialValue: name)
         self.explore = explore
+        _editing = State(initialValue: editing)
     }
 
     var body: some View {
@@ -86,7 +87,7 @@ struct ChordView: View {
                 choose(kind, discard: true)
             }
         } message: { _ in
-            Text("Its tuning will be lost. Fingerings you built on it come back if you set it up the same way again.")
+            Text("Its tuning and favorite chords will be lost. Fingerings you built on it come back if you set it up the same way again.")
         }
         #if DEBUG
         // `-fingering custom`, `-instrument ukulele`, `-editing`, `-variation 2`, `-frets x,3,2,0,x,x`, `-favorite`: for screenshots.
@@ -153,7 +154,7 @@ struct ChordView: View {
         HStack(spacing: 14) {
             ForEach(chord.tones, id: \.interval) { tone in
                 VStack(spacing: 0) {
-                    Text(tone.label).font(.caption.bold()).foregroundStyle(tone.interval == 0 ? Style.chordColor : .secondary)
+                    Text(tone.label).font(.caption.bold()).foregroundStyle(.secondary)
                     Text(spell(tone, in: chord)).font(.headline)
                         .foregroundStyle(missing(chord).contains(tone.interval) ? Color.red : Color.primary)
                 }
@@ -246,19 +247,8 @@ struct ChordView: View {
             if kind == .custom, !editing { withAnimation(.spring(duration: 0.35)) { editing = true } }
             return
         }
-        if kind == .custom {
-            settings.customTuning = settings.customTuning ?? settings.tuning
-            settings.kind = .custom
-            withAnimation(.spring(duration: 0.35)) { editing = true }
-            return
-        }
-        if settings.kind == .custom, !settings.customIsStandard, !discard {
-            discarding = kind
-            return
-        }
-        settings.customTuning = nil
-        settings.kind = kind
-        withAnimation(.spring(duration: 0.35)) { editing = false }
+        guard settings.select(kind, discard: discard) else { discarding = kind; return }
+        withAnimation(.spring(duration: 0.35)) { editing = kind == .custom }
     }
 
     private var editBar: some View {
@@ -487,7 +477,7 @@ struct FretboardView: View {
         ForEach(0..<n, id: \.self) { s in
             ForEach(0...count, id: \.self) { f in
                 if let tone = chord.tone(atPitchClass: tuning[s] + f) {
-                    ToneButton(label: tone.label, isRoot: tone.interval == 0,
+                    ToneButton(label: tone.label,
                                selected: selected[safe: s] == f, missing: !played.contains(tone.interval),
                                size: dot) { toggle(s, f) }
                         .position(x: x(s), y: f == 0 ? markerHeight + openHeight / 2 : y(f))
@@ -507,7 +497,6 @@ func sounding(_ frets: [Int?], tuning: [Int], chord: ChordTones) -> Set<Int> {
 /// that note yet; selected it inverts, so a finished chord reads like a chart.
 private struct ToneButton: View {
     let label: String
-    let isRoot: Bool
     let selected: Bool
     let missing: Bool
     let size: CGFloat
@@ -516,7 +505,7 @@ private struct ToneButton: View {
     var body: some View {
         Text(label)
             .font(.system(size: label.count > 1 ? 12 : 14, weight: .bold))
-            .foregroundStyle(selected ? Color(.systemBackground) : isRoot ? Style.chordColor : missing ? .primary : .secondary)
+            .foregroundStyle(selected ? Color(.systemBackground) : missing ? .primary : .secondary)
             .frame(width: size, height: size)
             .background(Circle().fill(selected ? Color.primary : Color(.systemBackground)))
             .overlay(Circle().stroke(selected ? .clear : missing ? Color.primary : Color.secondary.opacity(0.4),

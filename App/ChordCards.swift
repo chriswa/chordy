@@ -156,11 +156,28 @@ enum ChordExplorer {
 struct ChordListView: View {
     private let settings = InstrumentSettings.shared
     @State private var open: String?
+    @State private var editCustom = false
+    @State private var discarding: InstrumentSettings.Kind?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Button { open = "C" } label: {
+                VStack(alignment: .trailing, spacing: 8) {
+                    Picker("Instrument", selection: Binding(get: { settings.kind }, set: { k in
+                        if !settings.select(k) { discarding = k }
+                    })) {
+                        Text("Guitar").tag(InstrumentSettings.Kind.guitar)
+                        Text("Ukulele").tag(InstrumentSettings.Kind.ukulele)
+                        Text("Custom").tag(InstrumentSettings.Kind.custom)
+                    }
+                    .pickerStyle(.segmented)
+                    if settings.kind == .custom {
+                        // The tuning is set up on a chord's page.
+                        Button("Edit custom", systemImage: "slider.horizontal.3") { editCustom = true; open = "C" }
+                            .font(.subheadline)
+                    }
+                }
+                Button { editCustom = false; open = "C" } label: {
                     Label("Explore chords", systemImage: "music.note.list")
                         .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
@@ -171,14 +188,23 @@ struct ChordListView: View {
                     Text("Tap ♡ on any chord to keep it here, from a song or the explorer.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else {
-                    ChordCards(names: settings.favoriteNames) { open = $0 }
+                    ChordCards(names: settings.favoriteNames) { editCustom = false; open = $0 }
                 }
             }
             .padding(16)
         }
         .navigationTitle("Chords")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $open) { ChordView(name: $0, explore: true) }
+        .navigationDestination(item: $open) { ChordView(name: $0, explore: true, editing: editCustom) }
+        .confirmationDialog("Discard your custom instrument?",
+                            isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }),
+                            titleVisibility: .visible, presenting: discarding) { kind in
+            Button("Discard and use \(kind == .guitar ? "guitar" : "ukulele")", role: .destructive) {
+                _ = settings.select(kind, discard: true)
+            }
+        } message: { _ in
+            Text("Its tuning and its favorite chords will be lost.")
+        }
         #if DEBUG
         .onAppear {   // `-chords -explore Am`: the explorer, for screenshots.
             let args = ProcessInfo.processInfo.arguments
