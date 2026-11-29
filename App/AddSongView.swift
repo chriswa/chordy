@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Search for a song (Claude on the Mac does the searching) and pick one to
-/// add. Adding happens in the background; the song list shows it loading.
+/// Search for a song (Claude on the Mac does the searching) and pick as many
+/// of the results as you like. Adding happens in the background; the song
+/// list shows each one loading.
 struct AddSongView: View {
     let store: SongStore
     @State private var query = ""
@@ -9,6 +10,8 @@ struct AddSongView: View {
     @State private var searching: Task<Void, Never>?
     @State private var status: SongStore.Search?
     @State private var error: String?
+    /// Results already sent to the Mac to add, by URL.
+    @State private var added: Set<String> = []
     @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -42,19 +45,29 @@ struct AddSongView: View {
                 } footer: {
                     Text("Searching usually takes about a minute.")
                 }
-            } else if let error {
-                Section { Text(error).foregroundStyle(.red) }
-            } else if let results {
-                Section(results.isEmpty ? "Nothing found" : "Tap one to add it") {
+            } else {
+                if let error {
+                    Section { Text(error).foregroundStyle(.red) }
+                }
+                if let results {
+                Section(results.isEmpty ? "Nothing found" : "Tap the ones to add") {
                     ForEach(results) { r in
-                        Button { add(r) } label: { ResultRow(result: r) }
-                            .disabled(r.inLibrary == true)
+                        Button { add(r) } label: { ResultRow(result: r, added: added.contains(r.url)) }
+                            .disabled(r.inLibrary == true || added.contains(r.url))
                     }
+                }
                 }
             }
         }
-        .navigationTitle("Add Song")
+        .navigationTitle("Add Songs")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !added.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }.bold()
+                }
+            }
+        }
         .onAppear { focused = true }
         .onDisappear { searching?.cancel() }
     }
@@ -84,11 +97,13 @@ struct AddSongView: View {
     }
 
     private func add(_ r: SongStore.SearchResult) {
+        added.insert(r.url)
+        error = nil
         Task {
             do {
                 try await store.add(r)
-                dismiss()
             } catch {
+                added.remove(r.url)
                 self.error = error.localizedDescription
             }
         }
@@ -97,19 +112,29 @@ struct AddSongView: View {
 
 private struct ResultRow: View {
     let result: SongStore.SearchResult
+    let added: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(result.title).font(.headline).foregroundStyle(.primary)
-            Text(result.artist).font(.subheadline).foregroundStyle(.secondary)
-            Text(details).font(.caption).foregroundStyle(.secondary)
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(result.title).font(.headline).foregroundStyle(.primary)
+                Text(result.artist).font(.subheadline).foregroundStyle(.secondary)
+                Text(details).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if added {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Style.chordColor)
+                    .transition(.scale.combined(with: .opacity))
+            }
         }
         .padding(.vertical, 2)
+        .animation(.snappy(duration: 0.2), value: added)
     }
 
     private var details: String {
         var parts: [String] = []
-        if result.inLibrary == true { parts.append("Already in your songs") }
+        if added { parts.append("Adding to your songs") }
+        else if result.inLibrary == true { parts.append("Already in your songs") }
         if let source = result.source { parts.append(source) }
         if let v = result.versions, v > 1 { parts.append("\(v) versions") }
         if let votes = result.votes, votes > 0 { parts.append("\(votes.formatted()) votes") }
