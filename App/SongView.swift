@@ -124,7 +124,7 @@ struct SongView: View {
             LyricLineView(index: i, line: l, transpose: transpose, flats: flats,
                           sung: range.flatMap { sungRange(in: $0) },
                           current: range.flatMap { $0.contains(position) && position >= anchor ? position : nil },
-                          geometry: geometry, onTapWord: { followFrom($0) })
+                          geometry: geometry)
                 .equatable()
         }
     }
@@ -180,7 +180,7 @@ struct SongView: View {
 
     /// Listen from `word` on. `highlightFrom` marks the words from there up
     /// to `word` as already sung.
-    private func followFrom(_ word: Int, highlightFrom: Int? = nil, reason: String = "tap") {
+    private func followFrom(_ word: Int, highlightFrom: Int? = nil, reason: String) {
         log?.log("anchor", ["reason": reason, "word": word, "visibleTop": Double(geometry.visibleTop)])
         generation += 1
         let word = max(0, min(word, song.words.count))

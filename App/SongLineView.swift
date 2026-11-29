@@ -43,7 +43,6 @@ struct LyricLineView: View, Equatable {
     let sung: ClosedRange<Int>?
     let current: Int?
     let geometry: SongGeometry
-    let onTapWord: (Int) -> Void
 
     static func == (a: Self, b: Self) -> Bool {
         a.index == b.index && a.transpose == b.transpose && a.flats == b.flats
@@ -93,8 +92,6 @@ struct LyricLineView: View, Equatable {
                         .foregroundStyle(color)
                         .animation(.easeOut(duration: 0.25), value: color)
                         .fixedSize()
-                        .contentShape(Rectangle())
-                        .onTapGesture { if let w = piece.wordIndex { onTapWord(w) } }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("song")) } action: { frame in
                             if piece.startsWord, let w = piece.wordIndex { geometry.words[w] = frame }
                         }
