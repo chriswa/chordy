@@ -4,6 +4,12 @@ import ChordyCore
 struct SongListView: View {
     let store: SongStore
     @State private var query = ""
+    /// The song being dragged by its handle, how far it is from its
+    /// current slot, and the drag distance already spent moving slots.
+    @State private var dragging: String?
+    @State private var dragOffset: CGFloat = 0
+    @State private var dragSpent: CGFloat = 0
+    @State private var rowHeight: CGFloat = 56
 
     private var filtered: [SongStore.Entry] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -26,12 +32,20 @@ struct SongListView: View {
             }
             ForEach(filtered) { song in
                 NavigationLink(value: Route.song(song.id)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(song.title).font(.headline)
-                        Text(song.artist).font(.subheadline).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        if query.isEmpty { handle(song.id) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(song.title).font(.headline)
+                            Text(song.artist).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
                     }
-                    .padding(.vertical, 2)
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
+                .offset(y: dragging == song.id ? dragOffset : 0)
+                .zIndex(dragging == song.id ? 1 : 0)
+                .scaleEffect(dragging == song.id ? 1.03 : 1)
+                .shadow(color: .black.opacity(dragging == song.id ? 0.15 : 0), radius: 8, y: 2)
                 // Swipe left to reveal Delete, then tap it.
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button("Delete", systemImage: "trash", role: .destructive) {
@@ -52,6 +66,7 @@ struct SongListView: View {
                 ContentUnavailableView.search(text: query)
             }
         }
+        .navigationTitle("Chordy")
         .searchable(text: $query, prompt: "Title or artist")
         .refreshable { await store.refresh() }
         .onAppear { Task { await store.refresh() } }
@@ -62,6 +77,41 @@ struct SongListView: View {
             }
         }
         .toolbarTitleDisplayMode(.inline)
+    }
+}
+
+extension SongListView {
+    /// Drag from here to reorder; the rest of the row still scrolls and
+    /// opens the song. Rows below or above swap in each time the song is
+    /// dragged past half a row.
+    func handle(_ id: String) -> some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.body.weight(.medium))
+            .foregroundStyle(.tertiary)
+            .frame(width: 28, height: 44)
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { v in
+                        if dragging != id { dragging = id; dragSpent = 0 }
+                        var off = v.translation.height - dragSpent
+                        let step = max(rowHeight, 30)
+                        while off > step / 2, store.songs.last?.id != id {
+                            withAnimation(.snappy(duration: 0.2)) { store.move(id, by: 1) }
+                            dragSpent += step; off -= step
+                        }
+                        while off < -step / 2, store.songs.first?.id != id {
+                            withAnimation(.snappy(duration: 0.2)) { store.move(id, by: -1) }
+                            dragSpent -= step; off += step
+                        }
+                        dragOffset = off
+                    }
+                    .onEnded { _ in
+                        withAnimation(.snappy(duration: 0.2)) { dragging = nil; dragOffset = 0 }
+                    }
+            )
+            .sensoryFeedback(.selection, trigger: store.songs.map(\.id))
+            .accessibilityLabel("Reorder")
     }
 }
 

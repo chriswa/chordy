@@ -47,8 +47,28 @@ final class SongStore {
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: cache.appendingPathComponent("index.json")),
            let saved = try? JSONDecoder().decode([Entry].self, from: data) {
-            songs = saved
+            songs = ordered(saved)
         }
+    }
+
+    // MARK: Order
+
+    /// Your own order of the songs, by id, kept on the phone. Songs not in
+    /// it yet (new ones) go at the top, newest first, as the server sends them.
+    @ObservationIgnored private var order = UserDefaults.standard.stringArray(forKey: "songOrder") ?? []
+
+    private func ordered(_ list: [Entry]) -> [Entry] {
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        return list.filter { rank[$0.id] == nil }
+            + list.filter { rank[$0.id] != nil }.sorted { rank[$0.id]! < rank[$1.id]! }
+    }
+
+    /// Moves a song one place up or down from where it is.
+    func move(_ id: String, by step: Int) {
+        guard let i = songs.firstIndex(where: { $0.id == id }), songs.indices.contains(i + step) else { return }
+        songs.swapAt(i, i + step)
+        order = songs.map(\.id)
+        UserDefaults.standard.set(order, forKey: "songOrder")
     }
 
     func refresh() async {
@@ -56,7 +76,7 @@ final class SongStore {
         do {
             let (data, _) = try await request("songs", timeout: 4)
             let listing = try JSONDecoder().decode(Listing.self, from: data)
-            songs = listing.songs
+            songs = ordered(listing.songs)
             jobs = listing.jobs
             offline = false
             try? JSONEncoder().encode(songs).write(to: cache.appendingPathComponent("index.json"))
