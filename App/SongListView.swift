@@ -4,6 +4,7 @@ import ChordyCore
 struct SongListView: View {
     let store: SongStore
     @State private var query = ""
+    @AppStorage("autoListen") private var autoListen = true
     /// The song being dragged by its handle, how far it is from its
     /// current slot, and the drag distance already spent moving slots.
     @State private var dragging: String?
@@ -21,6 +22,17 @@ struct SongListView: View {
 
     var body: some View {
         List {
+            if query.isEmpty {
+                NavigationLink(value: Route.add) {
+                    Label("Add song", systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Style.chordColor, in: Capsule())
+                }
+                .navigationLinkIndicatorVisibility(.hidden)
+                .listRowSeparator(.hidden)
+            }
             // Songs being added on the Mac, newest first, above the library.
             ForEach(store.jobs) { job in
                 JobRow(job: job)
@@ -76,8 +88,12 @@ struct SongListView: View {
                     .accessibilityLabel("Chords")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: Route.add) { Image(systemName: "plus") }
-                    .accessibilityLabel("Add song")
+                Menu {
+                    Toggle("Listen when a song opens", systemImage: "mic", isOn: $autoListen)
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("Settings")
             }
         }
         .toolbarTitleDisplayMode(.inline)

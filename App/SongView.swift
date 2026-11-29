@@ -35,6 +35,10 @@ struct SongView: View {
     @MainActor private static var debugArgsUsed = false
     #endif
     @Environment(\.scenePhase) private var scenePhase
+    /// Start listening as soon as a song opens (the song list's menu).
+    @AppStorage("autoListen") private var autoListen = true
+    /// Listening was on when the song was last covered or backgrounded.
+    @State private var resume = false
 
     init(song: Song) {
         self.song = song
@@ -119,9 +123,12 @@ struct SongView: View {
             if args.contains("-toast") { Task { try? await Task.sleep(for: .seconds(1)); favoriteKey() } }
             if args.contains("-simulate") { toggleSimulation(); return }
             #endif
-            startListening()
+            // Listen straight away if that's the setting, or if it was
+            // listening before a chord's page covered the song.
+            if autoListen || resume { startListening() }
         }
         .onDisappear {
+            resume = listener.state != .off
             UIApplication.shared.isIdleTimerDisabled = false
             ticker.stop()
             log?.log("close", ["position": position])
@@ -131,8 +138,8 @@ struct SongView: View {
             inputs = nil
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { if listener.state == .off, simulation == nil { startListening() } }
-            else if phase == .background { listener.stop() }
+            if phase == .active { if resume, listener.state == .off, simulation == nil { startListening() } }
+            else if phase == .background { resume = listener.state != .off; listener.stop() }
         }
         .onChange(of: shift) { _, s in
             // Saved as steps around the circle of fifths, as earlier builds
@@ -158,10 +165,17 @@ struct SongView: View {
     /// The heart button: moves to the next favorite-friendly key, or says
     /// why it can't.
     private func favoriteKey() {
+        let keys = ChordTones.favoriteKeys(songChords) { InstrumentSettings.shared.isFavorite($0) }
+        guard keys.count < 12 else {
+            shift = 0
+            show("None of your favorite chords are in this song, in any key")
+            return
+        }
         let next = nextFavoriteKey()
-        if next != shift { shift = next; return }
-        show(hasFavoriteKeys ? "This key already suits your favorite chords best"
-                             : "None of your favorite chords are in this song, in any key")
+        guard next != shift else { show("This key already suits your favorite chords best"); return }
+        shift = next
+        let n = (keys.firstIndex(of: next) ?? 0) + 1
+        show(keys.count == 1 ? "The best key for your favorite chords" : "Best key \(n) of \(keys.count)")
     }
 
     private var songChords: [ChordTones] {
@@ -171,11 +185,6 @@ struct SongView: View {
             for unit in l.units { for part in unit.parts { if let c = part.chord.flatMap(ChordTones.parse) { chords.append(c) } } }
         }
         return chords
-    }
-
-    /// Whether some key beats another for favorites (otherwise every key ties).
-    private var hasFavoriteKeys: Bool {
-        ChordTones.favoriteKeys(songChords) { InstrumentSettings.shared.isFavorite($0) }.count < 12
     }
 
     private func show(_ message: String) {
