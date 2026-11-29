@@ -5,10 +5,11 @@ enum Style {
     static let lyric = Font.system(size: 21)
     static let chord = Font.system(size: 15, weight: .bold)
     static let chordColor = Color.orange
-    static let unsung = Color.primary
+    /// Beyond the follower's reach.
+    static let unsung = Color.primary.opacity(0.6)
     static let sung = Color.blue
-    /// Not sung yet, but within the follower's reach (for tuning it).
-    static let reachable = Color.primary.mix(with: .cyan, by: 0.5)
+    /// Not sung yet, but within the follower's reach.
+    static let reachable = Color.primary
 }
 
 /// Where each word sits, in the song's content coordinates. A plain reference
