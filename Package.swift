@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.iOS(.v18), .macOS(.v15)],
     products: [.library(name: "ChordyCore", targets: ["ChordyCore"])],
     targets: [
-        .target(name: "ChordyCore"),
+        .target(name: "ChordyCore", resources: [.copy("Resources/chords.json"), .copy("Resources/chords-db-LICENSE.txt")]),
         .testTarget(name: "ChordyCoreTests", dependencies: ["ChordyCore"]),
     ]
 )
