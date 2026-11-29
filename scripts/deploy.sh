@@ -11,8 +11,8 @@ DEVICE=${CHORDY_DEVICE:-$(sed -n 's/^ *CHORDY_DEVICE *= *//p' Local.xcconfig 2>/
 
 xcodegen generate --quiet
 xcodebuild -project Chordy.xcodeproj -scheme Chordy -configuration Release \
-  -destination 'generic/platform=iOS' -derivedDataPath build/device \
-  -allowProvisioningUpdates -quiet build
+  -destination "platform=iOS,id=$DEVICE" -derivedDataPath build/device \
+  -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet build
 APP=build/device/Build/Products/Release-iphoneos/Chordy.app
 xcrun devicectl device install app --device "$DEVICE" "$APP"
 xcrun devicectl device process launch --terminate-existing --device "$DEVICE" com.chriswa.chordy >/dev/null 2>&1 \
