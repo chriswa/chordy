@@ -3,7 +3,9 @@
 import AppKit
 
 let size: CGFloat = 1024
-let out = "App/Assets.xcassets/AppIcon.appiconset/icon.png"
+// Optional arguments: a chart like 002210 (low E to high e) and an output path.
+let args = CommandLine.arguments
+let out = args.count > 2 ? args[2] : "App/Assets.xcassets/AppIcon.appiconset/icon.png"
 let cs = CGColorSpace(name: CGColorSpace.sRGB)!
 let ctx = CGContext(data: nil, width: Int(size), height: Int(size), bitsPerComponent: 8, bytesPerRow: 0,
                     space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
@@ -22,11 +24,11 @@ let ink = rgb(0xffffff)
 let orange = rgb(0xff9f0a)            // Color.orange in dark mode
 // Am with the low E played open (002210; the E is in the chord, so it still
 // sounds as Am), giving all six strings a letter.
-let frets = [0, 0, 2, 2, 1, 0]        // low E to high e
+let frets = args.count > 1 ? args[1].map { Int(String($0))! } : [0, 0, 2, 2, 1, 0]   // low E to high e
 let letters = Array("CHORDY")
-let fretCount = 3
+let fretCount = max(3, frets.max()!)
 let left: CGFloat = 172, spacing: CGFloat = 136    // strings 172…852
-let nutY: CGFloat = 340, fretH: CGFloat = 180      // frets down to 880
+let nutY: CGFloat = 340, fretH = 540 / CGFloat(fretCount)   // frets down to 880
 let x = { (s: Int) in left + CGFloat(s) * spacing }
 let bottom = nutY + CGFloat(fretCount) * fretH
 
