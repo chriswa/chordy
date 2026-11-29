@@ -35,6 +35,19 @@ final class SongStore {
         let artist: String
         let status: String          // queued, adding, failed
         let error: String?
+        /// What the Mac is doing now, and roughly how far along (0…1).
+        let step: String?
+        let progress: Double?
+    }
+
+    /// A search running on the Mac.
+    struct Search: Decodable {
+        let id: String
+        let status: String          // searching, done, failed
+        let step: String?
+        let progress: Double?
+        let results: [SearchResult]?
+        let error: String?
     }
 
     struct SearchResult: Codable, Identifiable, Hashable {
@@ -115,10 +128,23 @@ final class SongStore {
     }
 
     /// Asks Claude on the Mac to find chord sheets. Takes up to a minute.
-    func search(_ query: String) async throws -> [SearchResult] {
-        struct Results: Decodable { let results: [SearchResult] }
-        let (data, _) = try await request("search", body: ["query": query], timeout: 330)
-        return try JSONDecoder().decode(Results.self, from: data).results
+    /// Starts a search on the Mac and follows it, reporting each step
+    /// until the results are in.
+    func search(_ query: String, progress: (Search) -> Void) async throws -> [SearchResult] {
+        struct Started: Decodable { let search: Search }
+        let (data, _) = try await request("search", body: ["query": query], timeout: 15)
+        var search = try JSONDecoder().decode(Started.self, from: data).search
+        let id = search.id
+        let deadline = Date().addingTimeInterval(330)
+        while search.status == "searching" {
+            progress(search)
+            guard Date() < deadline else { throw ServerError(errorDescription: "The search took too long.") }
+            try await Task.sleep(for: .seconds(1))
+            let (data, _) = try await request("search/\(id)", timeout: 10)
+            search = try JSONDecoder().decode(Search.self, from: data)
+        }
+        if search.status == "failed" { throw ServerError(errorDescription: search.error ?? "The search failed.") }
+        return search.results ?? []
     }
 
     /// Queues the song to be added; it shows in `jobs` until it's ready.
@@ -152,7 +178,7 @@ final class SongStore {
         Task {
             defer { polling = false }
             repeat {
-                try? await Task.sleep(for: .seconds(offline ? 1 : 3))
+                try? await Task.sleep(for: .seconds(offline ? 1 : 1.5))
                 await refresh()
             } while offline || !jobs.isEmpty
         }

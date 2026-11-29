@@ -26,6 +26,7 @@ struct SongListView: View {
             // Songs being added on the Mac, newest first, above the library.
             ForEach(store.jobs) { job in
                 JobRow(job: job)
+                    .listRowBackground(ProgressFill(progress: job.status == "failed" ? 0 : job.progress ?? 0))
                     .swipeActions {
                         if job.status == "failed" {
                             Button("Dismiss", role: .destructive) { Task { await store.dismiss(job) } }
@@ -152,6 +153,10 @@ private struct JobRow: View {
                 if job.status == "failed" {
                     Text("Couldn't add: \(job.error ?? "unknown error")")
                         .font(.caption).foregroundStyle(.red).lineLimit(2)
+                } else if let step = job.step {
+                    Text(step).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .contentTransition(.opacity)
+                        .animation(.easeInOut(duration: 0.2), value: step)
                 }
             }
             Spacer()

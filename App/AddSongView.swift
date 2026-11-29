@@ -7,6 +7,7 @@ struct AddSongView: View {
     @State private var query = ""
     @State private var results: [SongStore.SearchResult]?
     @State private var searching: Task<Void, Never>?
+    @State private var status: SongStore.Search?
     @State private var error: String?
     @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
@@ -33,8 +34,13 @@ struct AddSongView: View {
                 Section {
                     HStack(spacing: 12) {
                         ProgressView()
-                        Text("Searching… this can take a minute.").foregroundStyle(.secondary)
+                        Text(status?.step ?? "Asking the Mac…").foregroundStyle(.secondary)
+                            .contentTransition(.opacity)
+                            .animation(.easeInOut(duration: 0.2), value: status?.step)
                     }
+                    .listRowBackground(ProgressFill(progress: status?.progress ?? 0))
+                } footer: {
+                    Text("Searching usually takes about a minute.")
                 }
             } else if let error {
                 Section { Text(error).foregroundStyle(.red) }
@@ -59,9 +65,10 @@ struct AddSongView: View {
         focused = false
         error = nil
         results = nil
+        status = nil
         searching = Task {
-            defer { searching = nil }
-            do { results = try await store.search(q) }
+            defer { searching = nil; status = nil }
+            do { results = try await store.search(q) { status = $0 } }
             catch is CancellationError {}
             catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
@@ -107,5 +114,21 @@ private struct ResultRow: View {
         if let v = result.versions, v > 1 { parts.append("\(v) versions") }
         if let votes = result.votes, votes > 0 { parts.append("\(votes.formatted()) votes") }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// A list row's background that fills from the left as work gets done.
+struct ProgressFill: View {
+    let progress: Double
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Color(.secondarySystemGroupedBackground)
+                Style.chordColor.opacity(0.18)
+                    .frame(width: g.size.width * min(max(progress, 0), 1))
+            }
+        }
+        .animation(.easeInOut(duration: 0.6), value: progress)
     }
 }
