@@ -7,3 +7,7 @@ xcuserdata/
 .DS_Store
 logs/
 __pycache__/
+# Copyrighted lyrics: the library stays on this Mac.
+Songs/
+# Team ID, server host and phone: your own copy of Local.xcconfig.example.
+Local.xcconfig

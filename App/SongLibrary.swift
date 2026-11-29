@@ -6,7 +6,11 @@ import ChordyCore
 /// open when the Mac can't be reached.
 @MainActor @Observable
 final class SongStore {
-    static let server = URL(string: "https://my-mac.tailnet-name.ts.net:8443")!
+    /// This Mac on the tailnet, from CHORDY_SERVER_HOST in Local.xcconfig.
+    static let server: URL = {
+        let host = Bundle.main.object(forInfoDictionaryKey: "ChordyServerHost") as? String ?? ""
+        return URL(string: "https://\(host.isEmpty ? "localhost" : host):8443")!
+    }()
 
     struct Entry: Codable, Identifiable, Hashable {
         let id: String

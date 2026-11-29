@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Installs scripts/server.py as a launchd agent (starts at login, restarts if
 # it dies) and publishes it on the tailnet with `tailscale serve`:
-#   https://my-mac.tailnet-name.ts.net:8443  →  127.0.0.1:8787
+#   https://<this mac>.<tailnet>.ts.net:8443  →  127.0.0.1:8787
+# (put that host in Local.xcconfig as CHORDY_SERVER_HOST)
 # Logs: logs/server.log. Re-run after moving the repo.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

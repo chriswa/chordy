@@ -5,6 +5,12 @@ import Testing
 let songsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .appendingPathComponent("../../Songs").standardized
 
+/// Songs/ isn't in git (the lyrics are copyrighted), so a fresh clone has
+/// no songs and the tests that sing through one are skipped.
+let haveSongs = FileManager.default.fileExists(
+    atPath: songsDir.appendingPathComponent("regina-spektor--on-the-radio.cho").path)
+    && FileManager.default.fileExists(atPath: songsDir.appendingPathComponent("radiohead--creep.cho").path)
+
 func loadSong(_ name: String) throws -> Song {
     let text = try String(contentsOf: songsDir.appendingPathComponent(name + ".cho"), encoding: .utf8)
     return ChordPro.parse(text, id: name)
@@ -34,7 +40,8 @@ func loadSong(_ name: String) throws -> Song {
         #expect(song.words.isEmpty)
     }
 
-    @Test func directivesAndSections() throws {
+    @Test(.enabled(if: haveSongs, "needs Songs/, which isn't in git"))
+    func directivesAndSections() throws {
         let song = try loadSong("regina-spektor--on-the-radio")
         #expect(song.title == "On The Radio")
         #expect(song.artist == "Regina Spektor")
@@ -76,7 +83,8 @@ struct SplitMix: RandomNumberGenerator {
     }
 }
 
-@Suite struct FollowerTests {
+@Suite(.enabled(if: haveSongs, "needs Songs/, which isn't in git"))
+struct FollowerTests {
     let mishearings = ["styrofoam": "stare a foam", "catacomb": "cat a comb", "hearse": "hers",
                        "worms": "words", "decay": "the K", "november": "remember", "solo's": "so low",
                        "asleep": "a sleep", "breathe": "breed", "laughing": "loving", "knees": "needs"]

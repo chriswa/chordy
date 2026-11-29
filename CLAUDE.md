@@ -12,6 +12,8 @@ on-device speech recognition. Dev builds only, installed over Wi-Fi.
 - `Songs/*.cho`: the song library. ChordPro with inline chords; each chord
   sits before the lyric character its left edge was over. Add songs with
   `/add-song <url>`; `scripts/to-chordpro.py` converts chords-over-lyrics text.
+  Not in git (gitignored; the lyrics are copyrighted): a fresh clone starts
+  with none, and the tests that need them are skipped.
 - `scripts/server.py`: serves `Songs/` to the app over the tailnet (launchd
   agent + `tailscale serve` on :8443, set up by `scripts/install-server.sh`;
   log in `logs/server.log`). The app's Add Song screen calls it, and it runs

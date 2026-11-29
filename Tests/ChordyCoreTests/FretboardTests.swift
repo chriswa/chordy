@@ -58,7 +58,7 @@ private func shape(_ v: Voicing?) -> String {
 
     /// Every chord in the library has a book shape on both instruments.
     @Test func everySongChordIsCovered() throws {
-        let files = try FileManager.default.contentsOfDirectory(at: songsDir, includingPropertiesForKeys: nil)
+        let files = ((try? FileManager.default.contentsOfDirectory(at: songsDir, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "cho" }
         var missing: [String] = []
         for file in files {

@@ -20,5 +20,7 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>ChordyServerHost</key>
+	<string>$(CHORDY_SERVER_HOST)</string>
 </dict>
 </plist>

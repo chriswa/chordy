@@ -1,0 +1,14 @@
+// Your own settings for building and running Chordy. Copy this file to
+// Local.xcconfig (gitignored) and fill it in; see README.md.
+
+// Apple Developer Team ID, for signing (Xcode → Settings → Accounts, or
+// developer.apple.com → Membership details).
+DEVELOPMENT_TEAM = ABCDE12345
+
+// This Mac's Tailscale name, where the app finds the song server
+// (`tailscale status --self`). Just the host: no https:// and no port.
+CHORDY_SERVER_HOST = my-mac.tailnet-name.ts.net
+
+// The iPhone that scripts/deploy.sh installs on and scripts/pull-logs.sh
+// reads from (`xcrun devicectl list devices`).
+CHORDY_DEVICE = 00000000-0000000000000000

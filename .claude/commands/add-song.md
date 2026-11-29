@@ -32,7 +32,8 @@ For each URL:
 Clean up anything the app would mistake for lyrics or chords: credits and
 headers, chord-fingering charts, playing notes after a heading (`[Chorus] (play
 loud)` → `[Chorus (play loud)]`), repeat notes like `(x3)` (write the repeat
-out), and footnote marks. Then commit the new `.cho` files (only those).
+out), and footnote marks. Don't commit the `.cho` files: `Songs/` is kept out
+of git because the lyrics are copyrighted.
 
 The app fetches songs from `scripts/server.py`, so there's nothing to deploy.
 If a song is already in `Songs/`, don't re-import it.

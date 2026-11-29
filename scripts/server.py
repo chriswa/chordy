@@ -6,12 +6,13 @@
   GET    /songs/<id>   the song's ChordPro text
   POST   /search       {"query": "..."} → {"results": [...]}  (runs /find-song; ~1 min)
   POST   /add          {"title", "artist", "url"} → {"job": {...}}  (queues /fetch-song)
-  DELETE /songs/<id>   delete a song (and commit the deletion)
+  DELETE /songs/<id>   delete a song
   DELETE /jobs/<id>    forget a failed add
 
 Searches and adds run a locked-down `claude -p` in this repo (see claude()):
-Claude replies with JSON and this server does the writing. Adds run one at a time,
-since each commits to git. Jobs live in memory: a restart forgets them.
+Claude replies with JSON and this server does the writing. Songs/ isn't in git
+(the lyrics are copyrighted), so songs are just files there. Adds run one at a
+time. Jobs live in memory: a restart forgets them.
 """
 import json
 import os
@@ -28,6 +29,7 @@ from queue import Queue
 
 ROOT = Path(__file__).resolve().parent.parent
 SONGS = ROOT / "Songs"
+SONGS.mkdir(exist_ok=True)
 PORT = int(os.environ.get("CHORDY_PORT", "8787"))
 CLAUDE = os.environ.get("CHORDY_CLAUDE", "/opt/homebrew/bin/claude")
 ID = re.compile(r"^[a-z0-9-]+$")
@@ -76,20 +78,13 @@ def list_songs() -> dict:
     return {"songs": songs, "jobs": public}
 
 
-git_lock = threading.Lock()
+songs_lock = threading.Lock()
 
 
 def delete_song(song_id: str):
     path = SONGS / f"{song_id}.cho"
-    with git_lock:
-        tracked = subprocess.run(["git", "ls-files", "--error-unmatch", str(path)], cwd=ROOT,
-                                 capture_output=True).returncode == 0
+    with songs_lock:
         path.unlink()
-        if tracked:
-            rel = str(path.relative_to(ROOT))
-            subprocess.run(["git", "rm", "-q", "--cached", rel], cwd=ROOT, check=True)
-            subprocess.run(["git", "commit", "-q", "-m", f"Delete {song_id} (from the app)", "--", rel],
-                           cwd=ROOT, check=True)
     log("deleted", song_id)
 
 
@@ -165,7 +160,7 @@ def slug(s: str) -> str:
 
 
 def save_song(reply: dict) -> str:
-    """Writes and commits the ChordPro text /fetch-song replied with; returns its id."""
+    """Writes the ChordPro text /fetch-song replied with; returns its id."""
     if reply.get("error"):
         raise RuntimeError(reply["error"])
     title, artist, text = (reply.get(k) for k in ("title", "artist", "chordpro"))
@@ -177,14 +172,10 @@ def save_song(reply: dict) -> str:
     if not ID.match(song_id) or len(song_id) > 120:
         raise RuntimeError(f"bad song id {song_id!r}")
     path = SONGS / f"{song_id}.cho"
-    with git_lock:
+    with songs_lock:
         if path.exists():
             return song_id  # already in the library
         path.write_text(text.rstrip() + "\n", encoding="utf-8")
-        rel = str(path.relative_to(ROOT))
-        subprocess.run(["git", "add", "--", rel], cwd=ROOT, check=True)
-        subprocess.run(["git", "commit", "-q", "-m", f"Add {title} ({artist}) (from the app)", "--", rel],
-                       cwd=ROOT, check=True)
     return song_id
 
 

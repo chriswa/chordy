@@ -3,12 +3,16 @@ options:
   bundleIdPrefix: com.chriswa
   deploymentTarget:
     iOS: "27.0"
+# Team ID, server host and phone come from Local.xcconfig (gitignored; copy
+# Local.xcconfig.example).
+configFiles:
+  Debug: Local.xcconfig
+  Release: Local.xcconfig
 packages:
   ChordyCore:
     path: .
 settings:
   base:
-    DEVELOPMENT_TEAM: YOUR_TEAM_ID
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1"
@@ -36,5 +40,6 @@ targets:
       path: App/Info.plist
       properties:
         CADisableMinimumFrameDurationOnPhone: true
+        ChordyServerHost: $(CHORDY_SERVER_HOST)
     dependencies:
       - package: ChordyCore
