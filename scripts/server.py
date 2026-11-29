@@ -101,6 +101,10 @@ def delete_song(song_id: str):
 # reply with JSON, and this server does all the writing.
 MCP = json.dumps({"mcpServers": {"chordy": {
     "command": "/usr/bin/python3", "args": ["-I", str(ROOT / "scripts/song-tools.py")]}}})
+# Nor do they see the operator's own instructions or memory: only this
+# repo's CLAUDE.md and skills.
+SETTINGS = json.dumps({"claudeMdExcludes": [str(Path.home() / ".claude" / "CLAUDE.md")],
+                       "autoMemoryEnabled": False})
 FIND_TOOLS = ["WebSearch", "mcp__chordy__ug_search"]
 FETCH_TOOLS = ["mcp__chordy__ug_search", "mcp__chordy__ug_sheet", "mcp__chordy__ug_meta",
                "mcp__chordy__fetch_page", "mcp__chordy__to_chordpro"]
@@ -113,7 +117,7 @@ def claude(prompt: str, tools: list, timeout: int) -> str:
     env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     builtin = ",".join(t for t in tools if not t.startswith("mcp__"))
     cmd = [CLAUDE, "-p", prompt, "--output-format", "json", "--permission-mode", "dontAsk",
-           "--strict-mcp-config", "--mcp-config", MCP, "--tools", builtin,
+           "--strict-mcp-config", "--mcp-config", MCP, "--settings", SETTINGS, "--tools", builtin,
            "--allowedTools", ",".join(tools)]
     log("claude:", prompt)
     started = time.time()

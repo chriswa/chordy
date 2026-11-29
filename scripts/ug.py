@@ -17,8 +17,10 @@ import fcntl
 import gzip
 import hashlib
 import html
+import ipaddress
 import json
 import re
+import socket
 import sys
 import time
 import urllib.parse
@@ -33,6 +35,24 @@ STATE = Path(__file__).resolve().parent.parent / "logs" / "ug"
 MIN_GAP = 3.0        # seconds between requests
 MAX_PER_HOUR = 60
 CACHE_TTL = 3600
+
+
+# Redirects may only lead to public addresses (UG redirects only to itself:
+# bare domain → www, http → https).
+def check_public(url):
+    u = urllib.parse.urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError(f"not an http(s) URL: {url}")
+    for info in socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80)):
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global:
+            raise ValueError(f"{u.hostname} is not a public address")
+
+
+class CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_public(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def get(url):
@@ -56,7 +76,7 @@ def get(url):
             time.sleep(max(0.0, stamps[-1] + MIN_GAP - now))
         log.write_text(json.dumps(stamps + [time.time()]))
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.build_opener(CheckedRedirect).open(req, timeout=30) as r:
             body = r.read()
             if r.headers.get("Content-Encoding") == "gzip":
                 body = gzip.decompress(body)

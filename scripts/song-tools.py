@@ -8,10 +8,8 @@ writing. fetch_page is GET-only and refuses non-public addresses, so a prompt
 injection on a chord site can't use it to poke at this Mac or the tailnet.
 """
 import html
-import ipaddress
 import json
 import re
-import socket
 import subprocess
 import sys
 import urllib.parse
@@ -20,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import ug  # noqa: E402 — for its rate-limited get()
+import ug  # noqa: E402 — rate-limited get(), check_public()
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
       "(KHTML, like Gecko) Version/17.0 Safari/605.1.15")
 MAX_PAGE = 3_000_000   # bytes read from a page
@@ -35,29 +33,13 @@ def run(script, *args, stdin=None):
     return proc.stdout
 
 
-def check_public(url):
-    u = urllib.parse.urlsplit(url)
-    if u.scheme not in ("http", "https") or not u.hostname:
-        raise ValueError(f"not an http(s) URL: {url}")
-    for info in socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80)):
-        ip = ipaddress.ip_address(info[4][0])
-        if not ip.is_global:
-            raise ValueError(f"{u.hostname} is not a public address")
-
-
-class CheckedRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        check_public(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
 def fetch_page(url, raw_html=False):
-    check_public(url)
+    ug.check_public(url)
     host = urllib.parse.urlsplit(url).hostname.lower()
     if host == "ultimate-guitar.com" or host.endswith(".ultimate-guitar.com"):
         body = ug.get(url)  # cached and throttled
     else:
-        opener = urllib.request.build_opener(CheckedRedirect)
+        opener = urllib.request.build_opener(ug.CheckedRedirect)
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en"})
         with opener.open(req, timeout=30) as r:
             body = r.read(MAX_PAGE).decode(r.headers.get_content_charset() or "utf-8", "replace")
