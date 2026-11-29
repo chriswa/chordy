@@ -19,6 +19,8 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import ug  # noqa: E402 — for its rate-limited get()
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
       "(KHTML, like Gecko) Version/17.0 Safari/605.1.15")
 MAX_PAGE = 3_000_000   # bytes read from a page
@@ -51,10 +53,14 @@ class CheckedRedirect(urllib.request.HTTPRedirectHandler):
 
 def fetch_page(url, raw_html=False):
     check_public(url)
-    opener = urllib.request.build_opener(CheckedRedirect)
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en"})
-    with opener.open(req, timeout=30) as r:
-        body = r.read(MAX_PAGE).decode(r.headers.get_content_charset() or "utf-8", "replace")
+    host = urllib.parse.urlsplit(url).hostname.lower()
+    if host == "ultimate-guitar.com" or host.endswith(".ultimate-guitar.com"):
+        body = ug.get(url)  # cached and throttled
+    else:
+        opener = urllib.request.build_opener(CheckedRedirect)
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en"})
+        with opener.open(req, timeout=30) as r:
+            body = r.read(MAX_PAGE).decode(r.headers.get_content_charset() or "utf-8", "replace")
     body = re.sub(r"(?is)<(script|style|svg|noscript)\b.*?</\1>|<!--.*?-->", "", body)
     if not raw_html:
         body = re.sub(r"(?i)<br\s*/?>|</(p|div|li|h\d|tr|pre)>", "\n", body)
