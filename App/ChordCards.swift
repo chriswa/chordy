@@ -25,8 +25,8 @@ struct ChordCards: View {
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .topTrailing) {
                     if let chord, settings.isFavorite(chord) {
-                        Image(systemName: "heart.fill").font(.system(size: 7))
-                            .foregroundStyle(.red.opacity(0.55))
+                        Image(systemName: "heart.fill").font(.system(size: 9))
+                            .foregroundStyle(.red.opacity(0.8))
                             .padding(4)
                     }
                 }
@@ -122,5 +122,88 @@ func zigzag(from x0: CGFloat, to x1: CGFloat, y: CGFloat, height: CGFloat, step:
             p.addLine(to: CGPoint(x: x0 + (CGFloat(i) + 0.5) * w, y: y + (i.isMultiple(of: 2) ? -height : height) / 2))
             p.addLine(to: CGPoint(x: x0 + CGFloat(i + 1) * w, y: y))
         }
+    }
+}
+
+/// The roots and kinds of chord the explorer steps through.
+enum ChordExplorer {
+    static let roots = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+    static let types: [(suffix: String, label: String)] = [
+        ("", "major"), ("m", "minor"), ("7", "7"), ("maj7", "maj7"), ("m7", "m7"),
+        ("sus2", "sus2"), ("sus4", "sus4"), ("7sus4", "7sus4"), ("add9", "add9"), ("madd9", "m add9"),
+        ("6", "6"), ("m6", "m6"), ("9", "9"), ("maj9", "maj9"), ("m9", "m9"), ("11", "11"), ("13", "13"),
+        ("dim", "dim"), ("dim7", "dim7"), ("m7b5", "m7♭5"), ("aug", "aug"), ("7#9", "7♯9"), ("5", "5"),
+    ]
+
+    /// A chord name's root (`Bb`) and the rest (`m7/F`).
+    static func split(_ name: String) -> (root: String, suffix: String) {
+        var root = String(name.prefix(1))
+        let rest = name.dropFirst()
+        if let c = rest.first, "#b♯♭".contains(c) { root.append(c) }
+        return (root, String(name.dropFirst(root.count)))
+    }
+
+    /// A name for a chord saved only by its key, if it's one the explorer has.
+    static func name(forKey key: String) -> String? {
+        for root in roots { for type in types where ChordTones.parse(root + type.suffix)?.key == key { return root + type.suffix } }
+        return nil
+    }
+}
+
+/// Your favorite chords, and the way into the chord explorer.
+struct ChordListView: View {
+    private let settings = InstrumentSettings.shared
+    @State private var open: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Button { open = "C" } label: {
+                    Label("Explore chords", systemImage: "music.note.list")
+                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Style.chordColor)
+                Text("Favorites").font(.title3.bold())
+                if settings.favoriteNames.isEmpty {
+                    Text("Tap ♡ on any chord to keep it here, from a song or the explorer.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    ChordCards(names: settings.favoriteNames) { open = $0 }
+                }
+            }
+            .padding(16)
+        }
+        .navigationTitle("Chords")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $open) { ChordView(name: $0, explore: true) }
+        #if DEBUG
+        .onAppear {   // `-chords -explore Am`: the explorer, for screenshots.
+            let args = ProcessInfo.processInfo.arguments
+            if let i = args.firstIndex(of: "-explore"), i + 1 < args.count { open = args[i + 1] }
+        }
+        #endif
+    }
+}
+
+/// A little fretboard with a couple of dots, for the chord list button.
+struct FretboardIcon: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height
+            let xs = (0..<4).map { 3 + CGFloat($0) * (w - 6) / 3 }
+            for x in xs { ctx.stroke(Path { $0.move(to: CGPoint(x: x, y: 3)); $0.addLine(to: CGPoint(x: x, y: h - 1)) }, with: .foreground, lineWidth: 1.2) }
+            ctx.stroke(Path { $0.move(to: CGPoint(x: xs[0], y: 3)); $0.addLine(to: CGPoint(x: xs[3], y: 3)) }, with: .foreground, lineWidth: 2.5)
+            for k in 1...2 {
+                let y = 3 + CGFloat(k) * (h - 4) / 3
+                ctx.stroke(Path { $0.move(to: CGPoint(x: xs[0], y: y)); $0.addLine(to: CGPoint(x: xs[3], y: y)) }, with: .foreground, lineWidth: 1)
+            }
+            let r: CGFloat = 2.6
+            for (s, f) in [(1, 0), (3, 1)] {
+                let y = 3 + (CGFloat(f) + 0.5) * (h - 4) / 3
+                ctx.fill(Path(ellipseIn: CGRect(x: xs[s] - r, y: y - r, width: 2 * r, height: 2 * r)), with: .foreground)
+            }
+        }
+        .frame(width: 20, height: 20)
     }
 }

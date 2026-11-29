@@ -72,6 +72,10 @@ struct SongListView: View {
         .onAppear { Task { await store.refresh() } }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: Route.chords) { FretboardIcon() }
+                    .accessibilityLabel("Chords")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink(value: Route.add) { Image(systemName: "plus") }
                     .accessibilityLabel("Add song")
             }

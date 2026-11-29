@@ -17,8 +17,9 @@ final class InstrumentSettings {
     private var fingerings: [String: [Int?]] = [:]
     /// What you last looked at for each chord, by tuning and chord.
     private var choices: [String: Choice] = [:]
-    /// Chords you love to play, by ChordTones.key; any instrument.
-    private var favorites: Set<String> = []
+    /// Chords you love to play, any instrument: ChordTones.key → the name
+    /// it was favorited as.
+    private var favorites: [String: String] = [:]
 
     /// Recommended shape number `variation`, or your own fingering.
     struct Choice: Codable, Equatable {
@@ -68,11 +69,21 @@ final class InstrumentSettings {
         return shapes.isEmpty ? nil : shapes[min(c.variation, shapes.count - 1)]
     }
 
-    func isFavorite(_ chord: ChordTones) -> Bool { favorites.contains(chord.key) }
+    func isFavorite(_ chord: ChordTones) -> Bool { favorites[chord.key] != nil }
 
-    func toggleFavorite(_ chord: ChordTones) {
-        if favorites.remove(chord.key) == nil { favorites.insert(chord.key) }
+    func toggleFavorite(_ chord: ChordTones, name: String) {
+        if favorites.removeValue(forKey: chord.key) == nil { favorites[chord.key] = name }
         save()
+    }
+
+    /// Favorite chord names, by root from C, then by kind of chord.
+    var favoriteNames: [String] {
+        func rank(_ name: String) -> (Int, Int, String) {
+            let (root, suffix) = ChordExplorer.split(name)
+            let r = ChordExplorer.roots.firstIndex(of: root) ?? ChordTones.parse(name)?.root ?? 0
+            return (r, ChordExplorer.types.firstIndex { $0.suffix == suffix } ?? 99, suffix)
+        }
+        return favorites.values.sorted { rank($0) < rank($1) }
     }
 
     func choice(for chord: ChordTones) -> Choice { choices[fingeringKey(chord)] ?? Choice() }
@@ -100,7 +111,8 @@ final class InstrumentSettings {
         var customTuning: [Int]?
         var fingerings: [String: [Int?]]
         var choices: [String: Choice]?
-        var favorites: Set<String>?
+        var favorites: Set<String>?           // earlier builds: keys only
+        var favoriteNames: [String: String]?
     }
 
     private var loading = true
@@ -111,7 +123,10 @@ final class InstrumentSettings {
             kind = saved.kind
             customTuning = saved.customTuning
             choices = saved.choices ?? [:]
-            favorites = saved.favorites ?? []
+            favorites = saved.favoriteNames ?? [:]
+            for key in saved.favorites ?? [] where favorites[key] == nil {
+                if let name = ChordExplorer.name(forKey: key) { favorites[key] = name }
+            }
             fingerings = saved.fingerings
         }
         loading = false
@@ -119,7 +134,7 @@ final class InstrumentSettings {
 
     private func save() {
         guard !loading else { return }
-        let saved = Saved(kind: kind, customTuning: customTuning, fingerings: fingerings, choices: choices, favorites: favorites)
+        let saved = Saved(kind: kind, customTuning: customTuning, fingerings: fingerings, choices: choices, favorites: nil, favoriteNames: favorites)
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: "instrument") }
     }
 }

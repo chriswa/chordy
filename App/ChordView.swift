@@ -3,25 +3,37 @@ import ChordyCore
 
 /// How to play one chord: a chord chart for guitar, ukulele or an
 /// instrument of your own, either from the chord book or built note by note.
+///
+/// From a song it shows that song's chord. Opened from the chord list it's
+/// an explorer: step the root and pick the kind of chord.
 struct ChordView: View {
-    let name: String
-    private let chord: ChordTones?
+    @State private var name: String
+    let explore: Bool
+    private var chord: ChordTones? { ChordTones.parse(name) }
     private let settings = InstrumentSettings.shared
     @State private var editing = false
     @State private var discarding: InstrumentSettings.Kind?
 
-    init(name: String) {
-        self.name = name
-        chord = ChordTones.parse(name)
+    init(name: String, explore: Bool = false) {
+        _name = State(initialValue: name)
+        self.explore = explore
     }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Text(name)
-                    .font(.system(size: 64, weight: .bold, design: .rounded))
-                    .foregroundStyle(Style.chordColor)
-                    .lineLimit(1).minimumScaleFactor(0.4)
+                if explore {
+                    HStack {
+                        Button { stepRoot(-1) } label: { Image(systemName: "chevron.left").font(.title2.bold()).frame(width: 48, height: 64) }
+                        Spacer(minLength: 0)
+                        title
+                        Spacer(minLength: 0)
+                        Button { stepRoot(1) } label: { Image(systemName: "chevron.right").font(.title2.bold()).frame(width: 48, height: 64) }
+                    }
+                    typePicker
+                } else {
+                    title
+                }
                 if let chord { toneList(chord) }
                 Picker("Instrument", selection: Binding(get: { settings.kind }, set: { choose($0) })) {
                     Text("Guitar").tag(InstrumentSettings.Kind.guitar)
@@ -52,7 +64,7 @@ struct ChordView: View {
             if let chord {
                 ToolbarItem(placement: .topBarTrailing) {
                     let loved = settings.isFavorite(chord)
-                    Button { settings.toggleFavorite(chord) } label: {
+                    Button { settings.toggleFavorite(chord, name: name) } label: {
                         Image(systemName: loved ? "heart.fill" : "heart")
                             .foregroundStyle(loved ? Color.red : Color.red.opacity(0.45))
                             .contentTransition(.symbolEffect(.replace))
@@ -77,7 +89,7 @@ struct ChordView: View {
             Text("Its tuning will be lost. Fingerings you built on it come back if you set it up the same way again.")
         }
         #if DEBUG
-        // `-fingering custom`, `-instrument ukulele`, `-editing`, `-variation 2`, `-frets x,3,2,0,x,x`: for screenshots.
+        // `-fingering custom`, `-instrument ukulele`, `-editing`, `-variation 2`, `-frets x,3,2,0,x,x`, `-favorite`: for screenshots.
         .onAppear {
             let args = ProcessInfo.processInfo.arguments
             func arg(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
@@ -87,9 +99,53 @@ struct ChordView: View {
             if let k = arg("-instrument").flatMap(InstrumentSettings.Kind.init) { choose(k, discard: true) }
             if args.contains("-editing") { editing = true }
             if let v = arg("-variation").flatMap(Int.init), let chord { settings.setChoice(.init(variation: v), for: chord) }
+            if args.contains("-favorite"), let chord, !settings.isFavorite(chord) { settings.toggleFavorite(chord, name: name) }
             if let f = arg("-frets"), let chord { settings.setFingering(f.split(separator: ",").map { Int($0) }, for: chord) }
         }
         #endif
+    }
+
+    private var title: some View {
+        Text(name)
+            .font(.system(size: 64, weight: .bold, design: .rounded))
+            .foregroundStyle(Style.chordColor)
+            .lineLimit(1).minimumScaleFactor(0.4)
+            .contentTransition(.numericText())
+    }
+
+    // MARK: Exploring
+
+    private var typePicker: some View {
+        let current = ChordExplorer.split(name).suffix
+        return ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(ChordExplorer.types, id: \.suffix) { type in
+                        let on = type.suffix == current
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) { name = ChordExplorer.split(name).root + type.suffix }
+                        } label: {
+                            Text(type.label).font(.subheadline.weight(on ? .bold : .regular))
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .foregroundStyle(on ? Color(.systemBackground) : .primary)
+                                .background(on ? Style.chordColor : Color(.secondarySystemBackground), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .id(type.suffix)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.horizontal, -16)
+            .onAppear { proxy.scrollTo(current, anchor: .center) }
+            .onChange(of: current) { withAnimation { proxy.scrollTo(current, anchor: .center) } }
+        }
+    }
+
+    private func stepRoot(_ step: Int) {
+        let (root, suffix) = ChordExplorer.split(name)
+        let pc = ChordTones.parse(root)?.root ?? 0
+        withAnimation(.snappy(duration: 0.2)) { name = ChordExplorer.roots[((pc + step) % 12 + 12) % 12] + suffix }
     }
 
     /// The notes in the chord, each under its role.

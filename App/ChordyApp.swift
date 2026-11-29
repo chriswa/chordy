@@ -4,6 +4,7 @@ import ChordyCore
 enum Route: Hashable {
     case song(String)
     case add
+    case chords
 }
 
 @main
@@ -19,6 +20,7 @@ struct ChordyApp: App {
                         switch route {
                         case .song(let id): SongLoaderView(store: store, id: id)
                         case .add: AddSongView(store: store)
+                        case .chords: ChordListView()
                         }
                     }
             }
@@ -27,6 +29,7 @@ struct ChordyApp: App {
             .onAppear {
                 let args = ProcessInfo.processInfo.arguments
                 if let i = args.firstIndex(of: "-open"), i + 1 < args.count { path = [.song(args[i + 1])] }
+                if args.contains("-chords") { path = [.chords] }
             }
             #endif
         }
