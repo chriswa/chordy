@@ -22,17 +22,7 @@ struct SongListView: View {
 
     var body: some View {
         List {
-            if query.isEmpty {
-                NavigationLink(value: Route.add) {
-                    Label("Add song", systemImage: "plus")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(Style.chordColor, in: Capsule())
-                }
-                .navigationLinkIndicatorVisibility(.hidden)
-                .listRowSeparator(.hidden)
-            }
+          Section {
             // Songs being added on the Mac, newest first, above the library.
             ForEach(store.jobs) { job in
                 JobRow(job: job)
@@ -69,6 +59,22 @@ struct SongListView: View {
                 Label("Can't reach the Mac. Showing saved songs.", systemImage: "wifi.slash")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+          } header: {
+            // Above the list, on the page's own background.
+            if query.isEmpty {
+                NavigationLink(value: Route.add) {
+                    Label("Add song", systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16).padding(.vertical, 9)
+                        .background(Style.chordColor, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .textCase(nil)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 8)
+            }
+          }
         }
         .overlay {
             if store.songs.isEmpty && store.jobs.isEmpty {

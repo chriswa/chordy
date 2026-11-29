@@ -164,7 +164,7 @@ struct ChordListView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .trailing, spacing: 8) {
                     Picker("Instrument", selection: Binding(get: { settings.kind }, set: { k in
-                        withAnimation(.easeInOut(duration: 0.2)) { if !settings.select(k) { discarding = k } }
+                        if !settings.select(k) { discarding = k }
                     })) {
                         Text("Guitar").tag(InstrumentSettings.Kind.guitar)
                         Text("Ukulele").tag(InstrumentSettings.Kind.ukulele)
@@ -185,8 +185,8 @@ struct ChordListView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Style.chordColor)
                 Text("Favorites").font(.title3.bold())
-                // Each instrument's list is its own view, so switching
-                // crossfades whole lists instead of morphing one into another.
+                // Each instrument's list is its own view, and switching
+                // swaps it at once: no morphing from one list to the other.
                 Group {
                     if settings.favoriteNames.isEmpty {
                         Text("Tap ♡ on any chord to keep it here, from a song or the explorer.")
@@ -197,7 +197,7 @@ struct ChordListView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .id(settings.kind)
-                .transition(.opacity)
+                .transaction { $0.animation = nil }
             }
             .padding(16)
         }

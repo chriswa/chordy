@@ -248,7 +248,8 @@ struct ChordView: View {
             return
         }
         guard settings.select(kind, discard: discard) else { discarding = kind; return }
-        withAnimation(.spring(duration: 0.35)) { editing = kind == .custom }
+        // Only the edit bar animates; the chart just changes.
+        if editing != (kind == .custom) { withAnimation(.spring(duration: 0.35)) { editing = kind == .custom } }
     }
 
     private var editBar: some View {
