@@ -8,7 +8,7 @@ enum Style {
     static let unsung = Color.primary
     static let sung = Color.blue
     /// Not sung yet, but within the follower's reach (for tuning it).
-    static let reachable = Color.primary.mix(with: .blue, by: 0.25)
+    static let reachable = Color.primary.mix(with: .cyan, by: 0.5)
 }
 
 /// Where each word sits, in the song's content coordinates. A plain reference
