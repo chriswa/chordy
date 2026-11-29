@@ -1,5 +1,5 @@
 // Draws the app icon: the chord chart for C on guitar (x32010), drawn like
-// ChordView draws it. Run: swift scripts/make-icon.swift
+// ChordView draws it, in dark mode with orange dots. Run: swift scripts/make-icon.swift
 import AppKit
 
 let size: CGFloat = 1024
@@ -15,10 +15,11 @@ func rgb(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
 ctx.translateBy(x: 0, y: size)
 ctx.scaleBy(x: 1, y: -1)
 
-ctx.setFillColor(rgb(0xffffff))
+ctx.setFillColor(rgb(0x000000))
 ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
-let ink = rgb(0x1c1c1e)
+let ink = rgb(0xffffff)
+let orange = rgb(0xff9f0a)            // Color.orange in dark mode
 let frets = [-1, 3, 2, 0, 1, 0]       // low E to high e; -1 is muted
 let fretCount = 4
 let left: CGFloat = 222, spacing: CGFloat = 116    // strings 222…802
@@ -60,7 +61,7 @@ for (s, f) in frets.enumerated() {
         ctx.strokeEllipse(in: CGRect(x: x(s) - marker, y: markerY - marker, width: 2 * marker, height: 2 * marker))
     default:                           // fretted: a dot mid-fret
         let r: CGFloat = 50, y = nutY + (CGFloat(f) - 0.5) * fretH
-        ctx.setFillColor(ink)
+        ctx.setFillColor(orange)
         ctx.fillEllipse(in: CGRect(x: x(s) - r, y: y - r, width: 2 * r, height: 2 * r))
     }
 }
