@@ -164,18 +164,19 @@ struct ChordListView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .trailing, spacing: 8) {
                     Picker("Instrument", selection: Binding(get: { settings.kind }, set: { k in
-                        if !settings.select(k) { discarding = k }
+                        withAnimation(.easeInOut(duration: 0.2)) { if !settings.select(k) { discarding = k } }
                     })) {
                         Text("Guitar").tag(InstrumentSettings.Kind.guitar)
                         Text("Ukulele").tag(InstrumentSettings.Kind.ukulele)
                         Text("Custom").tag(InstrumentSettings.Kind.custom)
                     }
                     .pickerStyle(.segmented)
-                    if settings.kind == .custom {
-                        // The tuning is set up on a chord's page.
-                        Button("Edit custom", systemImage: "slider.horizontal.3") { editCustom = true; open = "C" }
-                            .font(.subheadline)
-                    }
+                    // The tuning is set up on a chord's page. Always laid out,
+                    // so nothing below moves when it shows.
+                    Button("Edit custom", systemImage: "slider.horizontal.3") { editCustom = true; open = "C" }
+                        .font(.subheadline)
+                        .opacity(settings.kind == .custom ? 1 : 0)
+                        .disabled(settings.kind != .custom)
                 }
                 Button { editCustom = false; open = "C" } label: {
                     Label("Explore chords", systemImage: "music.note.list")
@@ -184,12 +185,19 @@ struct ChordListView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Style.chordColor)
                 Text("Favorites").font(.title3.bold())
-                if settings.favoriteNames.isEmpty {
-                    Text("Tap ♡ on any chord to keep it here, from a song or the explorer.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    ChordCards(names: settings.favoriteNames) { editCustom = false; open = $0 }
+                // Each instrument's list is its own view, so switching
+                // crossfades whole lists instead of morphing one into another.
+                Group {
+                    if settings.favoriteNames.isEmpty {
+                        Text("Tap ♡ on any chord to keep it here, from a song or the explorer.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else {
+                        ChordCards(names: settings.favoriteNames) { editCustom = false; open = $0 }
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .id(settings.kind)
+                .transition(.opacity)
             }
             .padding(16)
         }
