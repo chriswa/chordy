@@ -34,10 +34,10 @@ final class SessionLog {
         }
     }
 
-    /// Keep the 50 newest sessions.
+    /// Keep the 20 newest sessions.
     private static func prune(_ dir: URL) {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        for old in files.sorted { $0.lastPathComponent > $1.lastPathComponent }.dropFirst(50) {
+        for old in files.sorted { $0.lastPathComponent > $1.lastPathComponent }.dropFirst(20) {
             try? FileManager.default.removeItem(at: old)
         }
     }

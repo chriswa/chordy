@@ -72,7 +72,12 @@ struct SongView: View {
             case .tracking, .interacting, .decelerating:
                 userScrolling = true
             case .idle:
-                if userScrolling { userScrolling = false; followFromScroll() }
+                if userScrolling {
+                    userScrolling = false
+                    followFromScroll()
+                    // Logged once where the scroll settles, not every row it passed.
+                    log?.log("anchor", ["reason": "scroll", "word": position + 1, "visibleTop": Double(geometry.visibleTop)])
+                }
             default: break
             }
         }
@@ -257,7 +262,7 @@ struct SongView: View {
     /// Listen from `word` on. `highlightFrom` marks the words from there up
     /// to `word` as already sung.
     private func followFrom(_ word: Int, highlightFrom: Int? = nil, reason: String) {
-        log?.log("anchor", ["reason": reason, "word": word, "visibleTop": Double(geometry.visibleTop)])
+        if reason != "scroll" { log?.log("anchor", ["reason": reason, "word": word, "visibleTop": Double(geometry.visibleTop)]) }
         generation += 1
         let word = max(0, min(word, song.words.count))
         anchor = min(word, max(0, highlightFrom ?? word))
