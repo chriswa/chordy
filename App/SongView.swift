@@ -302,7 +302,7 @@ struct SongView: View {
             position = u.position
             anchor = u.anchor
         }
-        heard.words = u.heard
+        heard.set(u.heard)
     }
 
     /// Listen from `word` on. `highlightFrom` marks the words from there up
@@ -313,7 +313,7 @@ struct SongView: View {
         let word = max(0, min(word, song.words.count))
         anchor = min(word, max(0, highlightFrom ?? word))
         position = word - 1
-        heard.words = []
+        heard.set([])
         let engine = engine, gen = generation
         Task { await engine.reset(to: word, highlightFrom: highlightFrom, generation: gen) }
     }
@@ -511,29 +511,7 @@ private struct StatusLine: View {
                 .font(.footnote).foregroundStyle(.secondary)
                 .lineLimit(1)
         } else {
-            // A ticker: the newest words sit at the right edge and the line
-            // slides left as words arrive, fading out at the left. Each word
-            // keeps its identity, so words dropping off the far end (out of
-            // sight) don't move the rest; only new words push it along.
-            // An overlay, so the text's width never affects the bar's layout.
-            Color.clear
-                .frame(maxWidth: .infinity, minHeight: 18, maxHeight: 18)
-                .overlay(alignment: .trailing) {
-                    HStack(spacing: 4) {
-                        ForEach(heard.words) { word in
-                            Text(word.text)
-                                // New words slide in from the right with the rest.
-                                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .identity))
-                        }
-                    }
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .animation(.easeOut(duration: 0.35), value: heard.words)
-                }
-                .clipped()
-                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.15)],
-                                     startPoint: .leading, endPoint: .trailing))
+            Ticker(heard: heard)
         }
     }
 
@@ -568,5 +546,64 @@ private struct RippleView: View {
         .position(ripple.point)
         .allowsHitTesting(false)
         .onAppear { withAnimation(.easeOut(duration: 0.25)) { spread = true } }
+    }
+}
+
+/// What was heard, as a marquee: the whole line slides left as one piece.
+/// New words are laid out past the right edge, out of sight, and the line
+/// eases them in, frame by frame. Words that drop off the front were
+/// already scrolled past, so their width goes into how far the line has run
+/// and nothing on screen moves. Faded out at the left.
+///
+/// The easing is done by hand on a display-rate timeline rather than with
+/// SwiftUI animation, which also animated the words inside the line.
+private struct Ticker: View {
+    let heard: HeardText
+    /// Where the line should have scrolled to, from the first word heard.
+    @State private var target: CGFloat?
+    @State private var motion = Motion()
+
+    final class Motion {
+        var shown: CGFloat = 0
+        var last: Date?
+
+        func step(toward target: CGFloat, at now: Date) -> CGFloat {
+            let dt = last.map { min(now.timeIntervalSince($0), 0.1) } ?? 0
+            last = now
+            shown += (target - shown) * (1 - exp(-dt / 0.12))
+            if abs(target - shown) < 0.25 { shown = target }
+            return shown
+        }
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            TimelineView(.animation) { tl in
+                let x = target.map { motion.step(toward: $0, at: tl.date) } ?? 0
+                HStack(spacing: HeardText.spacing) {
+                    ForEach(heard.words) { word in
+                        Text(word.text)
+                            .fixedSize()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { heard.widths[word.id] = $0 }
+                    }
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize()
+                .transaction { $0.animation = nil }
+                // Keep the end of the line at the right edge. Measured with
+                // the layout, so a word dropping off the front, which adds
+                // to `dropped` what it takes from the width, leaves it alone.
+                .onGeometryChange(for: CGFloat.self) { heard.dropped + $0.size.width } action: { end in
+                    if target == nil { motion.shown = end - g.size.width }
+                    target = end - g.size.width
+                }
+                .offset(x: heard.dropped - x)
+                .frame(width: g.size.width, height: g.size.height, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 18, maxHeight: 18)
+        .clipped()
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.15)],
+                             startPoint: .leading, endPoint: .trailing))
     }
 }
