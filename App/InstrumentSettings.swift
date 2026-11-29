@@ -13,9 +13,16 @@ final class InstrumentSettings {
     var kind: Kind = .guitar { didSet { save() } }
     /// The custom instrument's strings; only kept while `kind` is custom.
     var customTuning: [Int]? { didSet { save() } }
-    var mode: Mode = .recommended { didSet { save() } }
     /// Custom fingerings, by tuning and chord: a fret per string, nil unplayed.
     private var fingerings: [String: [Int?]] = [:]
+    /// What you last looked at for each chord, by tuning and chord.
+    private var choices: [String: Choice] = [:]
+
+    /// Recommended shape number `variation`, or your own fingering.
+    struct Choice: Codable, Equatable {
+        var mode: Mode = .recommended
+        var variation = 0
+    }
 
     var tuning: [Int] {
         switch kind {
@@ -40,6 +47,32 @@ final class InstrumentSettings {
         customTuning == nil || customTuning == Tuning.guitar || customTuning == Tuning.ukulele
     }
 
+    /// Shapes from the chord book, or worked out when there's no book or
+    /// it lacks the chord; and whether they came from the book.
+    func recommended(for chord: ChordTones) -> ([Voicing], Bool) {
+        if let book {
+            let shapes = ChordLibrary.shared.voicings(for: chord, on: book)
+            if !shapes.isEmpty { return (shapes, true) }
+        }
+        return (Suggestions.voicings(chord, tuning: tuning), false)
+    }
+
+    /// The shape to show for a chord at a glance: whatever you last chose
+    /// on its page (your own fingering once you've built one).
+    func chart(for chord: ChordTones) -> Voicing? {
+        let c = choice(for: chord)
+        if c.mode == .custom, let f = fingering(for: chord), f.count == tuning.count { return Voicing(frets: f) }
+        let shapes = recommended(for: chord).0
+        return shapes.isEmpty ? nil : shapes[min(c.variation, shapes.count - 1)]
+    }
+
+    func choice(for chord: ChordTones) -> Choice { choices[fingeringKey(chord)] ?? Choice() }
+
+    func setChoice(_ c: Choice, for chord: ChordTones) {
+        choices[fingeringKey(chord)] = c == Choice() ? nil : c
+        save()
+    }
+
     func fingering(for chord: ChordTones) -> [Int?]? { fingerings[fingeringKey(chord)] }
 
     func setFingering(_ frets: [Int?], for chord: ChordTones) {
@@ -56,8 +89,8 @@ final class InstrumentSettings {
     private struct Saved: Codable {
         var kind: Kind
         var customTuning: [Int]?
-        var mode: Mode
         var fingerings: [String: [Int?]]
+        var choices: [String: Choice]?
     }
 
     private var loading = true
@@ -67,7 +100,7 @@ final class InstrumentSettings {
            let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             kind = saved.kind
             customTuning = saved.customTuning
-            mode = saved.mode
+            choices = saved.choices ?? [:]
             fingerings = saved.fingerings
         }
         loading = false
@@ -75,7 +108,7 @@ final class InstrumentSettings {
 
     private func save() {
         guard !loading else { return }
-        let saved = Saved(kind: kind, customTuning: customTuning, mode: mode, fingerings: fingerings)
+        let saved = Saved(kind: kind, customTuning: customTuning, fingerings: fingerings, choices: choices)
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: "instrument") }
     }
 }

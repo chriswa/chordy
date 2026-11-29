@@ -8,7 +8,6 @@ struct ChordView: View {
     private let chord: ChordTones?
     private let settings = InstrumentSettings.shared
     @State private var editing = false
-    @State private var page = 0
     @State private var discarding: InstrumentSettings.Kind?
 
     init(name: String) {
@@ -30,7 +29,8 @@ struct ChordView: View {
                     Text("Custom").tag(InstrumentSettings.Kind.custom)
                 }
                 .pickerStyle(.segmented)
-                Picker("Fingering", selection: Binding(get: { settings.mode }, set: { settings.mode = $0 })) {
+                Picker("Fingering", selection: Binding(get: { chord.map { settings.choice(for: $0).mode } ?? .recommended },
+                                                       set: { m in chord.map { var c = settings.choice(for: $0); c.mode = m; settings.setChoice(c, for: $0) } })) {
                     Text(settings.book == nil ? "Suggested" : "Recommended").tag(InstrumentSettings.Mode.recommended)
                     Text("Custom").tag(InstrumentSettings.Mode.custom)
                 }
@@ -64,15 +64,17 @@ struct ChordView: View {
         } message: { _ in
             Text("Its tuning will be lost. Fingerings you built on it come back if you set it up the same way again.")
         }
-        .onChange(of: settings.tuning) { page = 0 }
         #if DEBUG
-        // `-fingering custom`, `-instrument ukulele`, `-editing`: for screenshots.
+        // `-fingering custom`, `-instrument ukulele`, `-editing`, `-variation 2`: for screenshots.
         .onAppear {
             let args = ProcessInfo.processInfo.arguments
             func arg(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
-            if let m = arg("-fingering").flatMap(InstrumentSettings.Mode.init) { settings.mode = m }
+            if let m = arg("-fingering").flatMap(InstrumentSettings.Mode.init), let chord {
+                var c = settings.choice(for: chord); c.mode = m; settings.setChoice(c, for: chord)
+            }
             if let k = arg("-instrument").flatMap(InstrumentSettings.Kind.init) { choose(k, discard: true) }
             if args.contains("-editing") { editing = true }
+            if let v = arg("-variation").flatMap(Int.init), let chord { settings.setChoice(.init(variation: v), for: chord) }
         }
         #endif
     }
@@ -107,22 +109,23 @@ struct ChordView: View {
     @ViewBuilder
     private func content(_ chord: ChordTones) -> some View {
         let tuning = settings.tuning
-        switch settings.mode {
+        let choice = settings.choice(for: chord)
+        switch choice.mode {
         case .recommended:
-            let (shapes, fromBook) = recommended(chord, tuning: tuning)
+            let (shapes, fromBook) = settings.recommended(for: chord)
             if shapes.isEmpty {
                 ContentUnavailableView("No way to play this", systemImage: "hand.raised",
                                        description: Text("Nothing within four frets has the notes this chord needs."))
             } else {
-                let shown = min(page, shapes.count - 1)
+                let shown = min(choice.variation, shapes.count - 1)
                 FretboardView(tuning: tuning, chord: chord, content: .shape(shapes[shown]),
                               editing: editing, onTune: tune)
                 if shapes.count > 1 {
                     HStack(spacing: 20) {
-                        Button { page = shown - 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 36) }
+                        Button { settings.setChoice(.init(variation: shown - 1), for: chord) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 36) }
                             .disabled(shown == 0)
                         Text("\(shown + 1) of \(shapes.count)").font(.subheadline.monospacedDigit())
-                        Button { page = shown + 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 36) }
+                        Button { settings.setChoice(.init(variation: shown + 1), for: chord) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 36) }
                             .disabled(shown == shapes.count - 1)
                     }
                 }
@@ -144,14 +147,6 @@ struct ChordView: View {
                     .disabled(selected.allSatisfy { $0 == nil })
             }
         }
-    }
-
-    private func recommended(_ chord: ChordTones, tuning: [Int]) -> ([Voicing], Bool) {
-        if let book = settings.book {
-            let shapes = ChordLibrary.shared.voicings(for: chord, on: book)
-            if !shapes.isEmpty { return (shapes, true) }
-        }
-        return (Suggestions.voicings(chord, tuning: tuning), false)
     }
 
     private func selection(_ chord: ChordTones) -> [Int?] {
@@ -222,7 +217,7 @@ struct ChordView: View {
 }
 
 /// Worked-out voicings, remembered: the search takes a moment on many strings.
-@MainActor private enum Suggestions {
+@MainActor enum Suggestions {
     static var cache: [String: [Voicing]] = [:]
 
     static func voicings(_ chord: ChordTones, tuning: [Int]) -> [Voicing] {
@@ -266,7 +261,9 @@ struct FretboardView: View {
         return (lo, max(5, hi - lo + 1))
     }
 
-    private var nutY: CGFloat { markerHeight + (building ? openHeight : 0) }
+    /// Room for the jagged break when the chart starts up the neck.
+    private var elision: CGFloat { window.first > 1 ? 28 : 0 }
+    private var nutY: CGFloat { markerHeight + (building ? openHeight : 0) + elision }
     private var boardHeight: CGFloat { nutY + CGFloat(window.count) * fretHeight + namesHeight }
 
     var body: some View {
@@ -311,7 +308,7 @@ struct FretboardView: View {
                 let bottom = nutY + CGFloat(count) * fretHeight
                 for s in 0..<n {
                     var p = Path()
-                    p.move(to: CGPoint(x: x(s), y: nutY))
+                    p.move(to: CGPoint(x: x(s), y: nutY - elision / 2))
                     p.addLine(to: CGPoint(x: x(s), y: bottom))
                     // Lower strings are drawn thicker.
                     ctx.stroke(p, with: .color(.primary.opacity(0.7)),
@@ -325,6 +322,10 @@ struct FretboardView: View {
                     let nut = k == 0 && first == 1
                     ctx.stroke(p, with: .color(.primary.opacity(nut ? 1 : 0.45)), lineWidth: nut ? 5 : 1)
                 }
+                if first > 1 {
+                    ctx.stroke(zigzag(from: x(0) - 10, to: x(n - 1) + 10, y: nutY - elision / 2, height: 10, step: 9),
+                               with: .color(.primary), style: StrokeStyle(lineWidth: 2, lineJoin: .miter))
+                }
             }
 
             // Fret numbers down the left.
@@ -335,8 +336,12 @@ struct FretboardView: View {
                         .position(x: x(0) - 24, y: y(f))
                 }
             } else if first > 1 {
-                Text("\(first)fr").font(.caption.bold()).foregroundStyle(.secondary)
-                    .position(x: x(0) - 26, y: y(first))
+                // On the break: the fret just below it.
+                Text("fret \(first)").font(.caption.bold()).foregroundStyle(.white)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Style.chordColor, in: Capsule())
+                    .fixedSize()
+                    .position(x: x(0), y: nutY - elision / 2)
             }
 
             switch content {

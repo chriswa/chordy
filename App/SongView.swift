@@ -22,6 +22,8 @@ struct SongView: View {
     @State private var log: SessionLog?
     @State private var ticker = FrameTicker()
     @State private var ripples: [Ripple] = []
+    /// The bottom safe area (the home indicator), for the controls bar.
+    @State private var bottomInset: CGFloat = 0
     /// The chord whose fingering page is open.
     @State private var openChord: String?
     #if DEBUG
@@ -82,6 +84,7 @@ struct SongView: View {
             }
         }
         .safeAreaInset(edge: .bottom) { controls }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
         .navigationTitle(song.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { menu }
@@ -135,8 +138,24 @@ struct SongView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(song.artist).font(.subheadline).foregroundStyle(.secondary)
             if let capo = song.capo { Text("Capo \(capo)").font(.subheadline.bold()).foregroundStyle(Style.chordColor) }
+            ChordCards(names: chordNames) { openChord = $0 }
+                .padding(.top, 8)
         }
         .padding(.bottom, 8)
+    }
+
+    /// The song's chords as shown, in the order they first come up.
+    private var chordNames: [String] {
+        var seen = Set<String>(), out: [String] = []
+        for line in song.lines {
+            guard case .lyrics(let l) = line else { continue }
+            for unit in l.units { for part in unit.parts {
+                guard let c = part.chord else { continue }
+                let name = Chord.transpose(c, by: transpose, preferFlats: flats)
+                if ChordTones.parse(name) != nil, seen.insert(name).inserted { out.append(name) }
+            } }
+        }
+        return out
     }
 
     @ViewBuilder
@@ -362,7 +381,11 @@ struct SongView: View {
             }
             .buttonStyle(.borderless)
         }
-        .padding(.horizontal, 16).padding(.vertical, 6)
+        // Inset from the sides for the screen's rounded corners, and pulled
+        // halfway down into the home indicator's space, which is otherwise
+        // just empty bar.
+        .padding(.horizontal, 26).padding(.top, 6)
+        .padding(.bottom, -bottomInset / 2)
         .background(.bar)
     }
 
