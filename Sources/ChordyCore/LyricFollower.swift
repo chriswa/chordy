@@ -25,7 +25,7 @@ public final class LyricFollower {
         /// `lineRefill` lines a second. So a run of quick jumps can't add up
         /// to a dash down the page, but fast singing never runs it dry.
         public var lookAheadLines = 3.0
-        public var lineRefill = 3.0
+        public var lineRefill = 2.0
         /// Minimum alignment score to move. An exact content word scores 1.4.
         public var threshold = 1.8
         public var expectedBonus = 0.6
