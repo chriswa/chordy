@@ -154,3 +154,28 @@ public struct ChordTones: Hashable, Sendable {
         ["R", "♭9", "9", "♭3", "3", "4", "♭5", "5", "♯5", "6", "♭7", "7"][interval]
     }
 }
+
+extension ChordTones {
+    /// The same chord moved up `semitones`.
+    public func transposed(by semitones: Int) -> ChordTones {
+        var c = self
+        c.root = ((root + semitones) % 12 + 12) % 12
+        c.bass = bass.map { (($0 + semitones) % 12 + 12) % 12 }
+        return c
+    }
+
+    /// The keys, as steps around the circle of fifths, where the fewest of
+    /// a song's chords are ones you don't count as favorites. In order from
+    /// the original key clockwise: 0, +1 … +6, then −5 … −1. Every key ties
+    /// when there are no favorites among any of them.
+    public static func favoriteKeys(_ chords: [ChordTones], isFavorite: (ChordTones) -> Bool) -> [Int] {
+        let steps = Array(0...6) + Array(-5...(-1))
+        let distinct = Array(Set(chords))
+        let costs = steps.map { k in
+            let semitones = ((7 * k) % 12 + 12) % 12
+            return distinct.filter { !isFavorite($0.transposed(by: semitones)) }.count
+        }
+        let best = costs.min() ?? 0
+        return zip(steps, costs).filter { $0.1 == best }.map(\.0)
+    }
+}

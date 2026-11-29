@@ -17,6 +17,8 @@ final class InstrumentSettings {
     private var fingerings: [String: [Int?]] = [:]
     /// What you last looked at for each chord, by tuning and chord.
     private var choices: [String: Choice] = [:]
+    /// Chords you love to play, by ChordTones.key; any instrument.
+    private var favorites: Set<String> = []
 
     /// Recommended shape number `variation`, or your own fingering.
     struct Choice: Codable, Equatable {
@@ -66,6 +68,13 @@ final class InstrumentSettings {
         return shapes.isEmpty ? nil : shapes[min(c.variation, shapes.count - 1)]
     }
 
+    func isFavorite(_ chord: ChordTones) -> Bool { favorites.contains(chord.key) }
+
+    func toggleFavorite(_ chord: ChordTones) {
+        if favorites.remove(chord.key) == nil { favorites.insert(chord.key) }
+        save()
+    }
+
     func choice(for chord: ChordTones) -> Choice { choices[fingeringKey(chord)] ?? Choice() }
 
     func setChoice(_ c: Choice, for chord: ChordTones) {
@@ -91,6 +100,7 @@ final class InstrumentSettings {
         var customTuning: [Int]?
         var fingerings: [String: [Int?]]
         var choices: [String: Choice]?
+        var favorites: Set<String>?
     }
 
     private var loading = true
@@ -101,6 +111,7 @@ final class InstrumentSettings {
             kind = saved.kind
             customTuning = saved.customTuning
             choices = saved.choices ?? [:]
+            favorites = saved.favorites ?? []
             fingerings = saved.fingerings
         }
         loading = false
@@ -108,7 +119,7 @@ final class InstrumentSettings {
 
     private func save() {
         guard !loading else { return }
-        let saved = Saved(kind: kind, customTuning: customTuning, fingerings: fingerings, choices: choices)
+        let saved = Saved(kind: kind, customTuning: customTuning, fingerings: fingerings, choices: choices, favorites: favorites)
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: "instrument") }
     }
 }

@@ -144,6 +144,26 @@ struct SongView: View {
         .padding(.bottom, 8)
     }
 
+    /// Double-tapping the key: the next key (from the original, clockwise)
+    /// where the song has the fewest chords that aren't favorites. Again
+    /// and again cycles through the keys that tie. With no favorites in any
+    /// key, back to the original.
+    private func nextFavoriteKey() -> Int {
+        var chords: [ChordTones] = []
+        for line in song.lines {
+            guard case .lyrics(let l) = line else { continue }
+            for unit in l.units { for part in unit.parts { if let c = part.chord.flatMap(ChordTones.parse) { chords.append(c) } } }
+        }
+        let settings = InstrumentSettings.shared
+        let keys = ChordTones.favoriteKeys(chords) { settings.isFavorite($0) }
+        guard keys.count < 12 else { return 0 }
+        let order = Array(0...6) + Array(-5...(-1))
+        let now = order.firstIndex { SongPrefs.semitones(fifths: $0) == transpose } ?? 0
+        // The first tying key after the current one, wrapping around.
+        for i in 1...12 where keys.contains(order[(now + i) % 12]) { return order[(now + i) % 12] }
+        return fifths
+    }
+
     /// The song's chords as shown, in the order they first come up.
     private var chordNames: [String] {
         var seen = Set<String>(), out: [String] = []
@@ -374,7 +394,7 @@ struct SongView: View {
                 Text(fifths == 0 ? "0" : fifths > 0 ? "+\(fifths)" : "\(fifths)")
                     .font(.body.monospacedDigit().bold()).foregroundStyle(Style.chordColor)
                     .frame(minWidth: 30)
-                    .onTapGesture(count: 2) { fifths = 0 }
+                    .onTapGesture(count: 2) { fifths = nextFavoriteKey() }
                 Button { fifths = fifths + 1 >= 12 ? 0 : fifths + 1 } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 36, height: 36)
                 }

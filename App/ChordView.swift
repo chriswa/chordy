@@ -49,6 +49,18 @@ struct ChordView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let chord {
+                ToolbarItem(placement: .topBarTrailing) {
+                    let loved = settings.isFavorite(chord)
+                    Button { settings.toggleFavorite(chord) } label: {
+                        Image(systemName: loved ? "heart.fill" : "heart")
+                            .foregroundStyle(loved ? Color.red : Color.red.opacity(0.45))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .sensoryFeedback(.impact(weight: .light), trigger: loved)
+                    .accessibilityLabel(loved ? "Favorite" : "Not a favorite")
+                }
+            }
             if settings.kind == .custom && !editing {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit") { withAnimation(.spring(duration: 0.35)) { editing = true } }

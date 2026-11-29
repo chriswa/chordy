@@ -23,6 +23,13 @@ struct ChordCards: View {
                 .padding(.horizontal, 4).padding(.top, 5).padding(.bottom, 4)
                 .frame(maxWidth: .infinity)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(alignment: .topTrailing) {
+                    if let chord, settings.isFavorite(chord) {
+                        Image(systemName: "heart.fill").font(.system(size: 7))
+                            .foregroundStyle(.red.opacity(0.55))
+                            .padding(4)
+                    }
+                }
                 .contentShape(Rectangle())
                 .onTapGesture { if chord != nil { open(name) } }
             }

@@ -27,6 +27,15 @@ private func shape(_ v: Voicing?) -> String {
         for s in ["N.C.", "x2", "", "Hello"] { #expect(ChordTones.parse(s) == nil) }
     }
 
+    @Test func favoriteKeysFindTheLeastUnfavoredKeys() {
+        let song = ["G", "C", "D", "Em"].map { ChordTones.parse($0)! }
+        let fav = Set(["Am", "D", "E", "F#m"].map { ChordTones.parse($0)!.key })
+        // Up a fifth: D G A Bm (D only). Up two: A D E F#m (three favorites, one miss).
+        let keys = ChordTones.favoriteKeys(song) { fav.contains($0.key) }
+        #expect(keys == [2])
+        #expect(ChordTones.favoriteKeys(song) { _ in false }.count == 12)
+    }
+
     @Test func spellingsShareAKey() {
         #expect(ChordTones.parse("A#m7")?.key == ChordTones.parse("Bbmin7")?.key)
         #expect(ChordTones.parse("CΔ7")?.key == ChordTones.parse("Cmaj7")?.key)
