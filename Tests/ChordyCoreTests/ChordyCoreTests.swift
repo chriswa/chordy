@@ -97,11 +97,12 @@ struct SplitMix: RandomNumberGenerator {
 
     func sing(_ song: Song, follower: LyricFollower, from start: Int, seed: UInt64,
               drop: Double, garble: Double, junkRate: Double = 0, insert: Double,
-              phrase: Int = 6) -> (maxLag: Int, maxLead: Int, final: Int) {
+              phrase: Int = 6, pace: TimeInterval = 0.38) -> (maxLag: Int, maxLead: Int, final: Int) {
         var rng = SplitMix(state: seed)
         var pending: [String] = []
         var maxLag = 0, maxLead = 0
         for (k, word) in song.words.enumerated() where k >= start {
+            let time = Double(k - start) * pace
             let r = Double.random(in: 0..<1, using: &rng)
             let lower = word.lowercased()
             if r < drop {
@@ -116,15 +117,16 @@ struct SplitMix: RandomNumberGenerator {
             if Double.random(in: 0..<1, using: &rng) < insert {
                 pending.append(junk.randomElement(using: &rng)!)
             }
-            follower.receive(pending.joined(separator: " "), isFinal: false)
+            follower.receive(pending.joined(separator: " "), isFinal: false, at: time)
             maxLead = max(maxLead, follower.position - k)
             if (k - start + 1) % phrase == 0 {
-                follower.receive(pending.joined(separator: " "), isFinal: true)
+                follower.receive(pending.joined(separator: " "), isFinal: true, at: time)
                 pending = []
                 maxLag = max(maxLag, k - follower.position)
             }
         }
-        follower.receive(pending.joined(separator: " "), isFinal: true)
+        follower.receive(pending.joined(separator: " "), isFinal: true,
+                         at: Double(song.words.count - start) * pace)
         return (maxLag, maxLead, follower.position)
     }
 
@@ -132,7 +134,7 @@ struct SplitMix: RandomNumberGenerator {
         let song = try loadSong("regina-spektor--on-the-radio")
         let f = LyricFollower(song: song)
         let r = sing(song, follower: f, from: 0, seed: 1, drop: 0, garble: 0, insert: 0)
-        #expect(r.final == song.words.count - 1)
+        #expect(r.final == song.words.count - 1, "\(r)")
         #expect(r.maxLag <= 1)
     }
 
@@ -171,6 +173,29 @@ struct SplitMix: RandomNumberGenerator {
         #expect(r.maxLead <= 6, "ran \(r.maxLead) words ahead")
     }
 
+    @Test func followsVeryFastSinging() throws {
+        let song = try loadSong("regina-spektor--on-the-radio")
+        let f = LyricFollower(song: song)
+        // Five words a second, all the way through.
+        let r = sing(song, follower: f, from: 0, seed: 1, drop: 0, garble: 0, insert: 0, pace: 0.2)
+        #expect(r.final == song.words.count - 1, "\(r)")
+        #expect(r.maxLag <= 1)
+    }
+
+    @Test func quickJumpsDontAddUp() throws {
+        // Three lines in one go is allowed, but then it has to wait for the
+        // reservoir to refill before going on to the next.
+        let song = try loadSong("regina-spektor--on-the-radio")
+        let lines = song.lines.compactMap { if case .lyrics(let l) = $0 { l.wordRange } else { nil } }
+        let f = LyricFollower(song: song)
+        f.receive(sung(song, lines[0].lowerBound..<lines[2].upperBound), isFinal: true, at: 0)
+        #expect(f.position == lines[2].upperBound - 1)
+        f.receive(sung(song, lines[3]), isFinal: true, at: 0.3)
+        #expect(f.position == lines[2].upperBound - 1)
+        f.receive(sung(song, lines[3]), isFinal: false, at: 0.8)
+        #expect(f.position == lines[3].upperBound - 1)
+    }
+
     @Test func startsFromAnchor() throws {
         let song = try loadSong("regina-spektor--on-the-radio")
         let f = LyricFollower(song: song)
@@ -190,7 +215,7 @@ struct SplitMix: RandomNumberGenerator {
     @Test func waitsBeforeJumpingBack() throws {
         let song = try loadSong("regina-spektor--on-the-radio")
         let f = LyricFollower(song: song)
-        for k in stride(from: 0, to: 30, by: 5) { f.receive(sung(song, k..<(k + 5)), isFinal: true, at: 0) }
+        for k in stride(from: 0, to: 30, by: 5) { f.receive(sung(song, k..<(k + 5)), isFinal: true, at: Double(k) * 0.4 - 12) }
         #expect(f.position == 29)
         // Singing from back in the verse: not believed at first...
         f.receive(sung(song, 9..<16), isFinal: true, at: 1)
@@ -205,7 +230,7 @@ struct SplitMix: RandomNumberGenerator {
     @Test func forwardProgressCancelsAJumpBack() throws {
         let song = try loadSong("regina-spektor--on-the-radio")
         let f = LyricFollower(song: song)
-        for k in stride(from: 0, to: 20, by: 5) { f.receive(sung(song, k..<(k + 5)), isFinal: true, at: 0) }
+        for k in stride(from: 0, to: 20, by: 5) { f.receive(sung(song, k..<(k + 5)), isFinal: true, at: Double(k) * 0.4 - 8) }
         f.receive(sung(song, 9..<14), isFinal: true, at: 1)
         f.receive(sung(song, 20..<25), isFinal: true, at: 3)
         #expect(f.position == 24)
@@ -237,9 +262,9 @@ struct SplitMix: RandomNumberGenerator {
     @Test func skipsAheadWhenSingerSkipsALine() throws {
         let song = try loadSong("regina-spektor--on-the-radio")
         let f = LyricFollower(song: song)
-        f.receive("this is how it works it feels a little worse", isFinal: true)
+        f.receive("this is how it works it feels a little worse", isFinal: true, at: 0)
         // skips "than when we drove our hearse"
-        f.receive("right through that screaming crowd", isFinal: false)
+        f.receive("right through that screaming crowd", isFinal: false, at: 3)
         #expect(song.words[f.position] == "crowd")
     }
 }

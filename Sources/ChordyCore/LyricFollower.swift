@@ -20,6 +20,11 @@ public final class LyricFollower {
         /// of the last word sung. Choruses repeat, and a good stretch of one
         /// would otherwise jump straight to a later copy of it.
         public var lookAheadLines = 3
+        /// Moving on to later lines spends from a reservoir of
+        /// `lookAheadLines` lines, which refills at this many lines a
+        /// second. So a run of quick jumps can't add up to a dash down the
+        /// page, but even very fast singing never runs it dry.
+        public var lineRefill = 1.5
         /// Minimum alignment score to move. An exact content word scores 1.4.
         public var threshold = 1.8
         public var expectedBonus = 0.6
@@ -48,6 +53,9 @@ public final class LyricFollower {
     private let keys: [WordKey]
     /// keys[i] + keys[i+1], for one heard word covering two sung ones.
     private let pairKeys: [WordKey]
+    /// Lines that can be skipped ahead right now, and when that was worked out.
+    private var reservoir: Double = .infinity
+    private var reservoirTime: TimeInterval?
     private var keyCache: [String: WordKey] = [:]
     /// Word scores against each lyric index, per heard word (or merged
     /// pair). Consecutive updates mostly re-hear the same words, so this
@@ -101,6 +109,7 @@ public final class LyricFollower {
         let index = max(0, min(index, words.count))
         anchor = min(index, max(0, highlightFrom ?? index))
         position = index - 1
+        reservoir = .infinity
         finalized = []
         volatile = []
         backtrack = nil
@@ -136,9 +145,13 @@ public final class LyricFollower {
         guard !hyp.isEmpty, !keys.isEmpty else { return false }
         let lo = max(0, position - tuning.lookBack)
         var hi = min(keys.count, max(position, 0) + tuning.lookAhead)
+        let line = self.line(of: position)
         if !lineEnds.isEmpty {
-            let line = position >= 0 ? lineOf[min(position, keys.count - 1)] : -1
-            hi = min(hi, lineEnds[min(lineEnds.count - 1, max(0, line + tuning.lookAheadLines))])
+            let elapsed = reservoirTime.map { max(0, time - $0) } ?? 0
+            reservoir = min(Double(tuning.lookAheadLines), reservoir + elapsed * tuning.lineRefill)
+            reservoirTime = time
+            let ahead = Int((reservoir + 1e-9).rounded(.down))
+            hi = min(hi, line + ahead < 0 ? 0 : lineEnds[min(lineEnds.count - 1, line + ahead)])
         }
         guard lo < hi else { return false }
         let lyr = Array(keys[lo..<hi])
@@ -198,6 +211,7 @@ public final class LyricFollower {
         if let stay, stay >= bestScore + 0.5 { decision.outcome = "stayed"; return false }
         if bestIndex > position {
             backtrack = nil
+            reservoir -= Double(self.line(of: bestIndex) - line)
             position = bestIndex
             decision.outcome = "moved"
             decision.heldSince = nil
@@ -218,6 +232,11 @@ public final class LyricFollower {
         position = bestIndex
         if position < anchor { anchor = position }
         return true
+    }
+
+    /// The line `index` is on; -1 before the first word.
+    private func line(of index: Int) -> Int {
+        index < 0 || lineOf.isEmpty ? -1 : lineOf[min(index, lineOf.count - 1)]
     }
 
     private func key(_ word: String) -> WordKey {
