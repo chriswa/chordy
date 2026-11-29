@@ -15,7 +15,7 @@ final class InstrumentSettings {
     /// Any change to it starts its favorites over.
     var customTuning: [Int]? {
         didSet {
-            if customTuning != oldValue { favoritesByKind[.custom] = nil }
+            if !loading, customTuning != oldValue { favoritesByKind[.custom] = nil }
             save()
         }
     }
@@ -146,7 +146,15 @@ final class InstrumentSettings {
     private var loading = true
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: "instrument"),
+        load()
+        Profile.onExternalChange { [weak self] in self?.load() }
+    }
+
+    /// Reads the profile's settings (iCloud; see Profile).
+    private func load() {
+        loading = true
+        defer { loading = false }
+        if let data = Profile.object("instrument") as? Data,
            let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             kind = saved.kind
             customTuning = saved.customTuning
@@ -163,12 +171,11 @@ final class InstrumentSettings {
             }
             fingerings = saved.fingerings
         }
-        loading = false
     }
 
     private func save() {
         guard !loading else { return }
         let saved = Saved(kind: kind, customTuning: customTuning, fingerings: fingerings, choices: choices, favorites: nil, favoriteNames: nil, favoritesByKind: favoritesByKind)
-        if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: "instrument") }
+        if let data = try? JSONEncoder().encode(saved) { Profile.set(data, "instrument") }
     }
 }

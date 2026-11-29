@@ -58,8 +58,7 @@ private func shape(_ v: Voicing?) -> String {
 
     /// Every chord in the library has a book shape on both instruments.
     @Test func everySongChordIsCovered() throws {
-        let files = ((try? FileManager.default.contentsOfDirectory(at: songsDir, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "cho" }
+        let files = songFiles
         var missing: [String] = []
         for file in files {
             let song = ChordPro.parse(try String(contentsOf: file, encoding: .utf8), id: file.lastPathComponent)

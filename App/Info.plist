@@ -20,7 +20,16 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>ChordyLocalHost</key>
+	<string>$(CHORDY_LOCAL_HOST)</string>
 	<key>ChordyServerHost</key>
 	<string>$(CHORDY_SERVER_HOST)</string>
+	<key>ChordyToken</key>
+	<string>$(CHORDY_TOKEN)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

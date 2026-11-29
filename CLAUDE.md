@@ -9,14 +9,16 @@ on-device speech recognition. Dev builds only, installed over Wi-Fi.
   singer and are the place to tune matching.
 - `App/`: SwiftUI app (XcodeGen, `project.yml`). Speech is `SpeechAnalyzer` +
   `SpeechTranscriber` (iOS 26+), mic converted with `AnalyzerInputConverter`.
-- `Songs/*.cho`: the song library. ChordPro with inline chords; each chord
+- `Songs/<profile>/*.cho`: each profile's song library (a profile is an
+  Apple account; `App/Profile.swift`). ChordPro with inline chords; each chord
   sits before the lyric character its left edge was over. Add songs with
   `/add-song <url>`; `scripts/to-chordpro.py` converts chords-over-lyrics text.
   Not in git (gitignored; the lyrics are copyrighted): a fresh clone starts
   with none, and the tests that need them are skipped.
 - `scripts/server.py`: serves `Songs/` to the app over the tailnet (launchd
   agent + `tailscale serve` on :8443, set up by `scripts/install-server.sh`;
-  log in `logs/server.log`). The app's Add Song screen calls it, and it runs
+  log in `logs/server.log`), or on the local network at :8787 for devices
+  off the tailnet. Requests need `CHORDY_TOKEN` from `Local.xcconfig`. The app's Add Song screen calls it, and it runs
   `claude -p "/find-song …"` and `claude -p "/fetch-song …"` here. Songs aren't
   bundled into the app; it caches what it fetches.
 - `scripts/deploy.sh`: build and install on the phone. Debug builds also

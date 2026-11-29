@@ -5,9 +5,14 @@ sing, using on-device speech recognition. Tap a chord to see how to play it on
 guitar, ukulele or an instrument tuned your own way.
 
 Songs live on your Mac, not in the app: a small server on the Mac hands them
-to the phone over [Tailscale](https://tailscale.com), and adding a song from
-the phone has [Claude Code](https://claude.com/claude-code) on the Mac find a
-chord sheet on the web and convert it.
+to the phone over [Tailscale](https://tailscale.com) or the local network,
+and adding a song from the phone has
+[Claude Code](https://claude.com/claude-code) on the Mac find a chord sheet on
+the web and convert it.
+
+Each Apple account is its own profile, with its own songs, favorite chords,
+instrument and settings. Settings sync through that account's iCloud; songs
+are kept per profile on the Mac.
 
 This repo has no songs in it. Lyrics are copyrighted, so `Songs/` is
 gitignored and your library stays on your Mac.
@@ -19,8 +24,11 @@ gitignored and your library stays on your Mac.
 - An iPhone on iOS 27, paired with the Mac for wireless install
   (Xcode → Window → Devices and Simulators)
 - An Apple Developer account (a free one works for development builds)
-- Tailscale on both the Mac and the iPhone, on the same tailnet, with HTTPS
-  certificates turned on (admin console → DNS → HTTPS Certificates)
+- A paid Apple Developer Program membership (for iCloud, which keeps each
+  Apple account's settings). People using the app don't need one.
+- Tailscale on the Mac and the iPhone, on the same tailnet, with HTTPS
+  certificates turned on (admin console → DNS → HTTPS Certificates).
+  Optional: devices on the same Wi-Fi as the Mac reach it directly.
 - Claude Code, logged in, at `/opt/homebrew/bin/claude` (or set
   `CHORDY_CLAUDE` for the server). Only needed for adding songs from the phone.
 
@@ -37,6 +45,10 @@ gitignored and your library stays on your Mac.
    - `CHORDY_SERVER_HOST`: this Mac's Tailscale name, e.g.
      `my-mac.tailnet-name.ts.net` (`tailscale status --self` shows it). No
      `https://`, no port.
+   - `CHORDY_LOCAL_HOST`: this Mac on the local network, its
+     `scutil --get LocalHostName` plus `.local`.
+   - `CHORDY_TOKEN`: a shared secret between the app and the server, since
+     the server listens on the local network. `openssl rand -hex 16`.
    - `CHORDY_DEVICE`: your iPhone's identifier, from
      `xcrun devicectl list devices`.
 
@@ -50,7 +62,9 @@ gitignored and your library stays on your Mac.
    ```
 
    It installs `scripts/server.py` as a launchd agent and publishes it on your
-   tailnet with `tailscale serve` on port 8443. It prints the address it's
+   tailnet with `tailscale serve` on port 8443; it also listens on the local
+   network on port 8787 (allow incoming connections for python3 if macOS
+   asks). It prints the address it's
    serving at; the host part should match `CHORDY_SERVER_HOST`. The log is
    `logs/server.log`.
 
@@ -64,12 +78,32 @@ gitignored and your library stays on your Mac.
    General → VPN & Device Management) and allow the microphone and speech
    recognition when asked.
 
+## Another device or person
+
+Install on any iPhone or iPad paired with the Mac:
+
+1. Connect it to the Mac with a cable once, unlock it, and tap **Trust**.
+2. Turn on Developer Mode: Settings → Privacy & Security → Developer Mode
+   (it restarts).
+3. In Xcode → Window → Devices and Simulators, select it and tick
+   **Connect via network**, so later installs work over Wi-Fi.
+4. `CHORDY_DEVICE=<its identifier> scripts/deploy.sh` (identifiers from
+   `xcrun devicectl list devices`).
+5. On the device, trust your developer certificate: Settings → General →
+   VPN & Device Management.
+
+It reaches the Mac over the tailnet if it's on it, or else over the local
+network. Whoever is signed in to iCloud on it gets their own profile: their
+own songs (starting empty) and settings. The first profile to connect to the
+server (normally yours) takes over any songs from before profiles.
+
 ## Adding songs
 
 - On the phone: **+ Add song**, search, pick a version. The Mac does the rest
   and the song shows up in the list in a minute or two.
 - On the Mac, in Claude Code in this repo: `/add-song <url of a chord sheet>`.
-- By hand: put a ChordPro file in `Songs/`, named `artist--title.cho`.
+- By hand: put a ChordPro file in a profile's folder, `Songs/<profile>/`,
+  named `artist--title.cho`.
   `scripts/to-chordpro.py` converts chords-over-lyrics text.
 
 ## Development

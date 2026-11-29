@@ -34,6 +34,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Chordy listens to you sing so it can follow along in the lyrics. Audio stays on your phone.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Chordy turns your singing into text on your phone to follow along in the lyrics.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Chordy gets your songs from your Mac over the local network.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         TARGETED_DEVICE_FAMILY: "1"
     info:
@@ -41,5 +42,15 @@ targets:
       properties:
         CADisableMinimumFrameDurationOnPhone: true
         ChordyServerHost: $(CHORDY_SERVER_HOST)
+        ChordyLocalHost: $(CHORDY_LOCAL_HOST)
+        ChordyToken: $(CHORDY_TOKEN)
+        # Plain HTTP to the Mac on the local network.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    # Each Apple account's settings and favorites, in its iCloud (Profile.swift).
+    entitlements:
+      path: App/Chordy.entitlements
+      properties:
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
     dependencies:
       - package: ChordyCore

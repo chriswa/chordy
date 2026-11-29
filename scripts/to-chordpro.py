@@ -15,6 +15,7 @@ Input conventions:
   lyrics               anything else
 """
 import argparse
+import json
 import os
 import re
 import sys
@@ -97,8 +98,15 @@ def main():
     if a.stdout:
         sys.stdout.write(text)
         return
-    os.makedirs(SONGS, exist_ok=True)
-    path = os.path.join(SONGS, f"{slug(a.artist)}--{slug(a.title)}.cho")
+    # Into the owner profile's folder once there are profiles (see server.py).
+    folder = SONGS
+    try:
+        with open(os.path.join(SONGS, "profiles.json")) as f:
+            folder = os.path.join(SONGS, json.load(f)["owner"])
+    except (OSError, ValueError, KeyError):
+        pass
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{slug(a.artist)}--{slug(a.title)}.cho")
     with open(path, "w") as f:
         f.write(text)
     print(os.path.relpath(path))

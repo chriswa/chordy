@@ -5,14 +5,20 @@ import Testing
 let songsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .appendingPathComponent("../../Songs").standardized
 
+/// Every song file under Songs/, in any profile's folder.
+let songFiles: [URL] = {
+    let all = FileManager.default.enumerator(at: songsDir, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+    return all.filter { $0.pathExtension == "cho" }
+}()
+
+func songFile(_ name: String) -> URL? { songFiles.first { $0.lastPathComponent == name + ".cho" } }
+
 /// Songs/ isn't in git (the lyrics are copyrighted), so a fresh clone has
 /// no songs and the tests that sing through one are skipped.
-let haveSongs = FileManager.default.fileExists(
-    atPath: songsDir.appendingPathComponent("regina-spektor--on-the-radio.cho").path)
-    && FileManager.default.fileExists(atPath: songsDir.appendingPathComponent("radiohead--creep.cho").path)
+let haveSongs = songFile("regina-spektor--on-the-radio") != nil && songFile("radiohead--creep") != nil
 
 func loadSong(_ name: String) throws -> Song {
-    let text = try String(contentsOf: songsDir.appendingPathComponent(name + ".cho"), encoding: .utf8)
+    let text = try String(contentsOf: try #require(songFile(name)), encoding: .utf8)
     return ChordPro.parse(text, id: name)
 }
 

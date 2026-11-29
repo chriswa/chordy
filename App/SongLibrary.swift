@@ -1,16 +1,25 @@
 import Foundation
 import ChordyCore
 
-/// The song library, served by scripts/server.py on the Mac over the
-/// tailnet. Everything fetched is also saved on the phone, so songs still
-/// open when the Mac can't be reached.
+/// The song library, served by scripts/server.py on the Mac: over the
+/// tailnet, or straight over the local network when this device isn't on
+/// it. Each profile (see Profile) has its own songs. Everything fetched is
+/// also saved on the device, so songs still open when the Mac can't be
+/// reached.
 @MainActor @Observable
 final class SongStore {
-    /// This Mac on the tailnet, from CHORDY_SERVER_HOST in Local.xcconfig.
-    static let server: URL = {
-        let host = Bundle.main.object(forInfoDictionaryKey: "ChordyServerHost") as? String ?? ""
-        return URL(string: "https://\(host.isEmpty ? "localhost" : host):8443")!
+    /// The Mac on the tailnet (CHORDY_SERVER_HOST in Local.xcconfig), then
+    /// on the local network (CHORDY_LOCAL_HOST). Whichever answered last is
+    /// tried first.
+    static let servers: [URL] = {
+        func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
+        var urls: [URL] = []
+        if !info("ChordyServerHost").isEmpty, let u = URL(string: "https://\(info("ChordyServerHost")):8443") { urls.append(u) }
+        if !info("ChordyLocalHost").isEmpty, let u = URL(string: "http://\(info("ChordyLocalHost")):8787") { urls.append(u) }
+        return urls.isEmpty ? [URL(string: "http://localhost:8787")!] : urls
     }()
+    static let token = Bundle.main.object(forInfoDictionaryKey: "ChordyToken") as? String ?? ""
+    @ObservationIgnored private var preferred = 0
 
     struct Entry: Codable, Identifiable, Hashable {
         let id: String
@@ -59,7 +68,7 @@ final class SongStore {
 
     /// Your own order of the songs, by id, kept on the phone. Songs not in
     /// it yet (new ones) go at the top, newest first, as the server sends them.
-    @ObservationIgnored private var order = UserDefaults.standard.stringArray(forKey: "songOrder") ?? []
+    @ObservationIgnored private var order = Profile.object("songOrder") as? [String] ?? []
 
     private func ordered(_ list: [Entry]) -> [Entry] {
         let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
@@ -72,7 +81,7 @@ final class SongStore {
         guard let i = songs.firstIndex(where: { $0.id == id }), songs.indices.contains(i + step) else { return }
         songs.swapAt(i, i + step)
         order = songs.map(\.id)
-        UserDefaults.standard.set(order, forKey: "songOrder")
+        Profile.set(order, "songOrder")
     }
 
     func refresh() async {
@@ -151,14 +160,34 @@ final class SongStore {
 
     private func request(_ path: String, method: String? = nil, body: [String: String]? = nil,
                          timeout: TimeInterval) async throws -> (Data, URLResponse) {
-        var req = URLRequest(url: Self.server.appendingPathComponent(path), timeoutInterval: timeout)
-        if let body {
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try JSONEncoder().encode(body)
+        // Try each way to the Mac, starting with the one that worked last.
+        // Only failing to connect moves on; an answer from the Mac is final.
+        let order = Self.servers.indices.map { (preferred + $0) % Self.servers.count }
+        var lastError: Error?
+        for i in order {
+            var req = URLRequest(url: Self.servers[i].appendingPathComponent(path), timeoutInterval: timeout)
+            if let body {
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.httpBody = try JSONEncoder().encode(body)
+            }
+            if let method { req.httpMethod = method }
+            req.setValue(Profile.id, forHTTPHeaderField: "X-Chordy-Profile")
+            req.setValue(Self.token, forHTTPHeaderField: "X-Chordy-Token")
+            let data: Data, response: URLResponse
+            do {
+                (data, response) = try await URLSession.shared.data(for: req)
+            } catch let error as URLError where error.code != .cancelled && i != order.last {
+                lastError = error
+                continue
+            }
+            preferred = i
+            return try check(data, response)
         }
-        if let method { req.httpMethod = method }
-        let (data, response) = try await URLSession.shared.data(for: req)
+        throw lastError ?? ServerError(errorDescription: "Can't reach the Mac.")
+    }
+
+    private func check(_ data: Data, _ response: URLResponse) throws -> (Data, URLResponse) {
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             struct Failure: Decodable { let error: String }
             let message = (try? JSONDecoder().decode(Failure.self, from: data))?.error
@@ -179,7 +208,8 @@ final class SongPrefs {
     private var fifths: [String: Int]
 
     private init() {
-        fifths = UserDefaults.standard.dictionary(forKey: "fifths") as? [String: Int] ?? [:]
+        fifths = Profile.object("fifths") as? [String: Int] ?? [:]
+        Profile.onExternalChange { [weak self] in self?.fifths = Profile.object("fifths") as? [String: Int] ?? [:] }
         // Earlier builds stored semitones. 7 × 7 ≡ 1 (mod 12), so k = 7s
         // steps lands on the same key as s semitones.
         var semitones = UserDefaults.standard.dictionary(forKey: "transposes") as? [String: Int] ?? [:]
@@ -205,5 +235,5 @@ final class SongPrefs {
     /// Steps around the circle as a transposition in semitones, 0..<12.
     static func semitones(fifths: Int) -> Int { ((7 * fifths) % 12 + 12) % 12 }
 
-    private func save() { UserDefaults.standard.set(fifths, forKey: "fifths") }
+    private func save() { Profile.set(fifths, "fifths") }
 }

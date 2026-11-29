@@ -24,7 +24,7 @@ For each URL:
    and compare them (chord vocabulary, sections, lyric variants) to decide
    which is correct; use the others to fix mistakes in the one you pick.
 3. Pipe it through `scripts/to-chordpro.py --title … --artist … --source <url>`
-   (add `--capo N` if the page says so). It writes `Songs/<artist>--<title>.cho`.
+   (add `--capo N` if the page says so). It writes `<artist>--<title>.cho` into the owner profile's folder under `Songs/`.
 4. Read the result and check it against the page: every chord kept, chords on
    the right syllables, sections in order, no stray junk lines. Fix the `.cho`
    by hand if needed.
@@ -36,4 +36,4 @@ out), and footnote marks. Don't commit the `.cho` files: `Songs/` is kept out
 of git because the lyrics are copyrighted.
 
 The app fetches songs from `scripts/server.py`, so there's nothing to deploy.
-If a song is already in `Songs/`, don't re-import it.
+If a song is already there, don't re-import it.

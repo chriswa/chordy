@@ -1,6 +1,14 @@
 #!/usr/bin/env python3 -I
 """Chordy's song server. The app reaches it over the tailnet through
-`tailscale serve` (https://<this mac>.ts.net:8443 → 127.0.0.1:8787).
+`tailscale serve` (https://<this mac>.ts.net:8443 → 127.0.0.1:8787), or
+directly on the local network at http://<this mac>.local:8787 from devices
+that aren't on the tailnet. Every request carries CHORDY_TOKEN (from
+Local.xcconfig) and the profile it's for.
+
+Each profile (one per Apple account; see App/Profile.swift) has its own
+folder of songs, Songs/<profile>/. The first profile to connect is the owner:
+it takes over any songs from before profiles, and requests without a profile
+(curl, scripts) mean the owner's.
 
   GET    /songs        {"songs": [{id, title, artist, added}], "jobs": [...]}, newest first
   GET    /songs/<id>   the song's ChordPro text
@@ -14,6 +22,8 @@ Claude replies with JSON and this server does the writing. Songs/ isn't in git
 (the lyrics are copyrighted), so songs are just files there. Adds run one at a
 time. Jobs live in memory: a restart forgets them.
 """
+from __future__ import annotations
+
 import json
 import os
 import re
@@ -30,9 +40,24 @@ from queue import Queue
 ROOT = Path(__file__).resolve().parent.parent
 SONGS = ROOT / "Songs"
 SONGS.mkdir(exist_ok=True)
+PROFILES = SONGS / "profiles.json"
 PORT = int(os.environ.get("CHORDY_PORT", "8787"))
+HOST = os.environ.get("CHORDY_HOST", "0.0.0.0")
+
+
+def xcconfig(key: str) -> str:
+    try:
+        text = (ROOT / "Local.xcconfig").read_text()
+    except OSError:
+        return ""
+    m = re.search(r"^\s*" + key + r"\s*=\s*(\S*)", text, re.M)
+    return m.group(1) if m else ""
+
+
+TOKEN = os.environ.get("CHORDY_TOKEN") or xcconfig("CHORDY_TOKEN")
 CLAUDE = os.environ.get("CHORDY_CLAUDE", "/opt/homebrew/bin/claude")
 ID = re.compile(r"^[a-z0-9-]+$")
+PROFILE = re.compile(r"^[a-z0-9-]{8,64}$")
 
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
@@ -41,6 +66,33 @@ queue: Queue = Queue()
 
 def log(*args):
     print(time.strftime("%H:%M:%S"), *args, file=sys.stderr, flush=True)
+
+
+# MARK: profiles
+
+profiles_lock = threading.Lock()
+
+
+def profile_dir(profile: str | None) -> Path:
+    """The profile's song folder; no profile means the owner's."""
+    with profiles_lock:
+        try:
+            data = json.loads(PROFILES.read_text())
+        except (OSError, ValueError):
+            data = {}
+        profile = profile or data.get("owner")
+        if not profile:
+            return SONGS
+        folder = SONGS / profile
+        if not data.get("owner"):
+            # The first profile ever: it gets the songs from before profiles.
+            folder.mkdir(exist_ok=True)
+            for p in SONGS.glob("*.cho"):
+                p.rename(folder / p.name)
+            PROFILES.write_text(json.dumps({"owner": profile}) + "\n")
+            log("owner profile", profile)
+        folder.mkdir(exist_ok=True)
+        return folder
 
 
 # MARK: songs
@@ -59,30 +111,34 @@ def song_summary(path: Path) -> dict:
             "added": getattr(st, "st_birthtime", st.st_mtime)}
 
 
-def song_ids() -> set:
-    return {p.stem for p in SONGS.glob("*.cho")}
+def song_ids(folder: Path) -> set:
+    return {p.stem for p in folder.glob("*.cho")}
 
 
-def list_songs() -> dict:
+def public(job: dict) -> dict:
+    return {k: v for k, v in job.items() if k not in ("before", "folder")}
+
+
+def list_songs(folder: Path) -> dict:
     with jobs_lock:
-        pending = sorted(jobs.values(), key=lambda j: -j["started"])
+        pending = sorted((j for j in jobs.values() if j["folder"] == folder),
+                         key=lambda j: -j["started"])
         # A song written by an add that hasn't finished stays hidden: the job's
         # row stands for it until then, so the list never shows both.
         hidden = set()
         for j in pending:
             if j["status"] == "adding":
-                hidden |= song_ids() - j["before"]
-    songs = sorted((song_summary(p) for p in SONGS.glob("*.cho") if p.stem not in hidden),
+                hidden |= song_ids(folder) - j["before"]
+    songs = sorted((song_summary(p) for p in folder.glob("*.cho") if p.stem not in hidden),
                    key=lambda s: -s["added"])
-    public = [{k: v for k, v in j.items() if k != "before"} for j in pending]
-    return {"songs": songs, "jobs": public}
+    return {"songs": songs, "jobs": [public(j) for j in pending]}
 
 
 songs_lock = threading.Lock()
 
 
-def delete_song(song_id: str):
-    path = SONGS / f"{song_id}.cho"
+def delete_song(folder: Path, song_id: str):
+    path = folder / f"{song_id}.cho"
     with songs_lock:
         path.unlink()
     log("deleted", song_id)
@@ -146,9 +202,9 @@ def last_json(text: str) -> dict:
     raise ValueError(f"no JSON in reply: {text[-300:]}")
 
 
-def library() -> str:
+def library(folder: Path) -> str:
     """The library as prompt text, for /find-song to mark what's already in it."""
-    rows = [f"{s['title']} — {s['artist']}" for s in list_songs()["songs"]]
+    rows = [f"{s['title']} — {s['artist']}" for s in list_songs(folder)["songs"]]
     return "; ".join(rows) or "(empty)"
 
 
@@ -159,7 +215,7 @@ def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 
 
-def save_song(reply: dict) -> str:
+def save_song(reply: dict, folder: Path) -> str:
     """Writes the ChordPro text /fetch-song replied with; returns its id."""
     if reply.get("error"):
         raise RuntimeError(reply["error"])
@@ -171,7 +227,7 @@ def save_song(reply: dict) -> str:
     song_id = f"{slug(artist)}--{slug(title)}"
     if not ID.match(song_id) or len(song_id) > 120:
         raise RuntimeError(f"bad song id {song_id!r}")
-    path = SONGS / f"{song_id}.cho"
+    path = folder / f"{song_id}.cho"
     with songs_lock:
         if path.exists():
             return song_id  # already in the library
@@ -187,12 +243,12 @@ def worker():
             if not job:
                 continue
             job["status"] = "adding"
-            job["before"] = song_ids()
+            job["before"] = song_ids(job["folder"])
         try:
             reply = last_json(claude(
                 f"/fetch-song {job['url']}  (the app listed it as \"{job['title']}\" by {job['artist']})",
                 FETCH_TOOLS, timeout=900))
-            log("added", save_song(reply))
+            log("added", save_song(reply, job["folder"]))
             with jobs_lock:
                 jobs.pop(job_id, None)
         except Exception as e:  # noqa: BLE001 — any failure is shown on the job
@@ -200,7 +256,7 @@ def worker():
             with jobs_lock:
                 job["status"] = "failed"
                 job["error"] = str(e)[:300]
-                job["before"] = song_ids()
+                job["before"] = song_ids(job["folder"])
 
 
 # MARK: HTTP
@@ -217,19 +273,36 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def allowed(self) -> Path | None:
+        """The request's song folder, or None (having replied) if it's refused."""
+        if TOKEN and self.headers.get("X-Chordy-Token") != TOKEN:
+            self.reply(401, {"error": "wrong or missing token (CHORDY_TOKEN in Local.xcconfig)"})
+            return None
+        profile = self.headers.get("X-Chordy-Profile") or None
+        if profile and not PROFILE.match(profile):
+            self.reply(400, {"error": "bad profile"})
+            return None
+        return profile_dir(profile)
+
     def body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
     def do_GET(self):
+        folder = self.allowed()
+        if folder is None:
+            return
         if self.path == "/songs":
-            return self.reply(200, list_songs())
+            return self.reply(200, list_songs(folder))
         m = re.match(r"^/songs/([a-z0-9-]+)$", self.path)
-        if m and (SONGS / f"{m.group(1)}.cho").exists():
-            return self.reply(200, (SONGS / f"{m.group(1)}.cho").read_bytes(), "text/plain; charset=utf-8")
+        if m and (folder / f"{m.group(1)}.cho").exists():
+            return self.reply(200, (folder / f"{m.group(1)}.cho").read_bytes(), "text/plain; charset=utf-8")
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
+        folder = self.allowed()
+        if folder is None:
+            return
         try:
             body = self.body()
         except ValueError:
@@ -239,7 +312,7 @@ class Handler(BaseHTTPRequestHandler):
             if not query:
                 return self.reply(400, {"error": "empty query"})
             try:
-                return self.reply(200, last_json(claude(f"/find-song {query}\n\nAlready in the library: {library()}", FIND_TOOLS, timeout=300)))
+                return self.reply(200, last_json(claude(f"/find-song {query}\n\nAlready in the library: {library(folder)}", FIND_TOOLS, timeout=300)))
             except Exception as e:  # noqa: BLE001
                 log("search failed:", e)
                 return self.reply(502, {"error": str(e)[:300]})
@@ -249,27 +322,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "bad url"})
             job = {"id": uuid.uuid4().hex[:12], "title": str(body.get("title", ""))[:200],
                    "artist": str(body.get("artist", ""))[:200], "url": url,
-                   "status": "queued", "error": None, "started": time.time(), "before": set()}
+                   "status": "queued", "error": None, "started": time.time(), "before": set(),
+                   "folder": folder}
             with jobs_lock:
                 jobs[job["id"]] = job
             queue.put(job["id"])
-            return self.reply(200, {"job": {k: v for k, v in job.items() if k != "before"}})
+            return self.reply(200, {"job": public(job)})
         self.reply(404, {"error": "not found"})
 
     def do_DELETE(self):
+        folder = self.allowed()
+        if folder is None:
+            return
         m = re.match(r"^/songs/([a-z0-9-]+)$", self.path)
         if m:
-            if not (SONGS / f"{m.group(1)}.cho").exists():
+            if not (folder / f"{m.group(1)}.cho").exists():
                 return self.reply(404, {"error": "not found"})
             try:
-                delete_song(m.group(1))
+                delete_song(folder, m.group(1))
                 return self.reply(200, {})
             except Exception as e:  # noqa: BLE001
                 log("delete failed:", e)
                 return self.reply(500, {"error": str(e)[:300]})
         m = re.match(r"^/jobs/([a-f0-9]+)$", self.path)
         with jobs_lock:
-            if m and jobs.get(m.group(1), {}).get("status") == "failed":
+            if m and jobs.get(m.group(1), {}).get("status") == "failed" and jobs[m.group(1)]["folder"] == folder:
                 jobs.pop(m.group(1))
                 return self.reply(200, {})
         self.reply(404, {"error": "not found"})
@@ -277,5 +354,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=worker, daemon=True).start()
-    log(f"chordy server on 127.0.0.1:{PORT}, songs in {SONGS}")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    log(f"chordy server on {HOST}:{PORT}, songs in {SONGS}, token {'set' if TOKEN else 'NOT SET'}")
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

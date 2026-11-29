@@ -9,6 +9,14 @@ DEVELOPMENT_TEAM = ABCDE12345
 // (`tailscale status --self`). Just the host: no https:// and no port.
 CHORDY_SERVER_HOST = my-mac.tailnet-name.ts.net
 
-// The iPhone that scripts/deploy.sh installs on and scripts/pull-logs.sh
+// This Mac on the local network, for devices that aren't on the tailnet:
+// its Bonjour name (`scutil --get LocalHostName`) plus .local.
+CHORDY_LOCAL_HOST = My-Mac.local
+
+// A shared secret the app sends and the server checks, since the server
+// is reachable from the local network. Make one with `openssl rand -hex 16`.
+CHORDY_TOKEN = 0123456789abcdef0123456789abcdef
+
+// The device that scripts/deploy.sh installs on and scripts/pull-logs.sh
 // reads from (`xcrun devicectl list devices`).
 CHORDY_DEVICE = 00000000-0000000000000000
