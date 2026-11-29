@@ -65,7 +65,7 @@ struct ChordView: View {
             Text("Its tuning will be lost. Fingerings you built on it come back if you set it up the same way again.")
         }
         #if DEBUG
-        // `-fingering custom`, `-instrument ukulele`, `-editing`, `-variation 2`: for screenshots.
+        // `-fingering custom`, `-instrument ukulele`, `-editing`, `-variation 2`, `-frets x,3,2,0,x,x`: for screenshots.
         .onAppear {
             let args = ProcessInfo.processInfo.arguments
             func arg(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
@@ -75,6 +75,7 @@ struct ChordView: View {
             if let k = arg("-instrument").flatMap(InstrumentSettings.Kind.init) { choose(k, discard: true) }
             if args.contains("-editing") { editing = true }
             if let v = arg("-variation").flatMap(Int.init), let chord { settings.setChoice(.init(variation: v), for: chord) }
+            if let f = arg("-frets"), let chord { settings.setFingering(f.split(separator: ",").map { Int($0) }, for: chord) }
         }
         #endif
     }
@@ -86,9 +87,17 @@ struct ChordView: View {
                 VStack(spacing: 0) {
                     Text(tone.label).font(.caption.bold()).foregroundStyle(tone.interval == 0 ? Style.chordColor : .secondary)
                     Text(spell(tone, in: chord)).font(.headline)
+                        .foregroundStyle(missing(chord).contains(tone.interval) ? Color.red : Color.primary)
                 }
             }
         }
+    }
+
+    /// Chord tones your custom fingering doesn't play yet, while you're
+    /// building one; none otherwise.
+    private func missing(_ chord: ChordTones) -> Set<Int> {
+        guard settings.choice(for: chord).mode == .custom else { return [] }
+        return Set(chord.tones.map(\.interval)).subtracting(sounding(selection(chord), tuning: settings.tuning, chord: chord))
     }
 
     /// A tone's note name spelled from the root's letter, so Cm has E♭ and
@@ -403,11 +412,13 @@ struct FretboardView: View {
                     .position(x: x(s), y: markerHeight / 2)
             }
         }
+        let played = sounding(selected, tuning: tuning, chord: chord)
         ForEach(0..<n, id: \.self) { s in
             ForEach(0...count, id: \.self) { f in
                 if let tone = chord.tone(atPitchClass: tuning[s] + f) {
                     ToneButton(label: tone.label, isRoot: tone.interval == 0,
-                               selected: selected[safe: s] == f, size: dot) { toggle(s, f) }
+                               selected: selected[safe: s] == f, missing: !played.contains(tone.interval),
+                               size: dot) { toggle(s, f) }
                         .position(x: x(s), y: f == 0 ? markerHeight + openHeight / 2 : y(f))
                 }
             }
@@ -415,25 +426,34 @@ struct FretboardView: View {
     }
 }
 
+/// The chord's intervals a fingering plays.
+func sounding(_ frets: [Int?], tuning: [Int], chord: ChordTones) -> Set<Int> {
+    Set(zip(frets, tuning).compactMap { f, open in f.map { ((open + $0 - chord.root) % 12 + 12) % 12 } })
+}
+
 /// A chord tone you can put a finger on. Unselected it blends into the
-/// page; selected it inverts, so a finished chord reads like a chart.
+/// page, but stands out with a bright ring while the chord has none of
+/// that note yet; selected it inverts, so a finished chord reads like a chart.
 private struct ToneButton: View {
     let label: String
     let isRoot: Bool
     let selected: Bool
+    let missing: Bool
     let size: CGFloat
     let action: () -> Void
 
     var body: some View {
         Text(label)
             .font(.system(size: label.count > 1 ? 12 : 14, weight: .bold))
-            .foregroundStyle(selected ? Color(.systemBackground) : isRoot ? Style.chordColor : .secondary)
+            .foregroundStyle(selected ? Color(.systemBackground) : isRoot ? Style.chordColor : missing ? .primary : .secondary)
             .frame(width: size, height: size)
             .background(Circle().fill(selected ? Color.primary : Color(.systemBackground)))
-            .overlay(Circle().stroke(Color.secondary.opacity(selected ? 0 : 0.4), lineWidth: 1))
+            .overlay(Circle().stroke(selected ? .clear : missing ? Color.primary : Color.secondary.opacity(0.4),
+                                     lineWidth: missing ? 1.5 : 1))
             .contentShape(Circle().inset(by: -6))
             .onTapGesture(perform: action)
             .animation(.easeOut(duration: 0.15), value: selected)
+            .animation(.easeOut(duration: 0.15), value: missing)
             .sensoryFeedback(.selection, trigger: selected)
     }
 }
