@@ -7,6 +7,8 @@ struct SongView: View {
     @State private var engine: FollowEngine
     @State private var position = -1
     @State private var anchor = 0
+    /// End of the words the follower can reach, shown faintly while tuning.
+    @State private var reach = 0
     @State private var generation = 0
     @State private var heard = HeardText()
     @State private var inputs: AsyncStream<(String, Bool, TimeInterval)>.Continuation?
@@ -89,6 +91,7 @@ struct SongView: View {
             simulation?.cancel()
             listener.stop()
             inputs?.finish()
+            inputs = nil
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { if listener.state == .off, simulation == nil { startListening() } }
@@ -124,6 +127,7 @@ struct SongView: View {
             LyricLineView(index: i, line: l, transpose: transpose, flats: flats,
                           sung: range.flatMap { sungRange(in: $0) },
                           current: range.flatMap { $0.contains(position) && position >= anchor ? position : nil },
+                          reachable: range.flatMap { clip(position + 1, reach, to: $0) },
                           geometry: geometry)
                 .equatable()
         }
@@ -132,7 +136,12 @@ struct SongView: View {
     /// The part of anchor...position on a line, so a line only re-renders
     /// when its own highlighting changes.
     private func sungRange(in r: Range<Int>) -> ClosedRange<Int>? {
-        let lo = max(anchor, r.lowerBound), hi = min(position, r.upperBound - 1)
+        clip(anchor, position + 1, to: r)
+    }
+
+    /// Words from `start` up to `end` that are on a line with words `r`.
+    private func clip(_ start: Int, _ end: Int, to r: Range<Int>) -> ClosedRange<Int>? {
+        let lo = max(start, r.lowerBound), hi = min(end, r.upperBound) - 1
         return lo <= hi ? lo...hi : nil
     }
 
@@ -150,6 +159,14 @@ struct SongView: View {
         let (stream, continuation) = AsyncStream<(String, Bool, TimeInterval)>.makeStream()
         inputs = continuation
         let engine = engine
+        // The reach refills with time, not just with results, so poll it.
+        Task { @MainActor in
+            while inputs != nil, !Task.isCancelled {
+                let r = await engine.reach(at: ProcessInfo.processInfo.systemUptime)
+                if r != reach { reach = r }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
         Task { @MainActor in
             for await (text, isFinal, time) in stream {
                 apply(await engine.receive(text, isFinal: isFinal, at: time), text: text, isFinal: isFinal)

@@ -103,6 +103,21 @@ public final class LyricFollower {
         })
     }
 
+    /// The end of the words matching can reach right now: the next words,
+    /// as far as the reservoir allows.
+    public func reach(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int {
+        guard !progress.isEmpty else { return words.count }
+        let limit = progress(at: position) + reservoir(at: time) + 1e-9
+        var end = max(position + 1, 0)
+        while end < progress.count, progress[end] <= limit { end += 1 }
+        return end
+    }
+
+    private func reservoir(at time: TimeInterval) -> Double {
+        let elapsed = reservoirTime.map { max(0, time - $0) } ?? 0
+        return min(tuning.lookAheadLines, reservoir + elapsed * tuning.lineRefill)
+    }
+
     /// What was heard most recently, for display.
     public var heard: String { (finalized.suffix(12) + volatile).joined(separator: " ") }
 
@@ -151,12 +166,9 @@ public final class LyricFollower {
         var hi = min(keys.count, max(position, 0) + tuning.lookAhead)
         let from = progress(at: position)
         if !progress.isEmpty {
-            let elapsed = reservoirTime.map { max(0, time - $0) } ?? 0
-            reservoir = min(tuning.lookAheadLines, reservoir + elapsed * tuning.lineRefill)
+            reservoir = reservoir(at: time)
             reservoirTime = time
-            var reach = max(position + 1, lo)
-            while reach < hi, progress[reach] <= from + reservoir + 1e-9 { reach += 1 }
-            hi = reach
+            hi = min(hi, reach(at: time))
         }
         guard lo < hi else { return false }
         let lyr = Array(keys[lo..<hi])

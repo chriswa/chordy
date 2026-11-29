@@ -7,6 +7,8 @@ enum Style {
     static let chordColor = Color.orange
     static let unsung = Color.primary
     static let sung = Color.blue
+    /// Not sung yet, but within the follower's reach (for tuning it).
+    static let reachable = Color.primary.mix(with: .blue, by: 0.25)
 }
 
 /// Where each word sits, in the song's content coordinates. A plain reference
@@ -42,11 +44,13 @@ struct LyricLineView: View, Equatable {
     /// Sung words on this line (clipped to it), and the word being sung.
     let sung: ClosedRange<Int>?
     let current: Int?
+    /// Words on this line the follower can reach right now.
+    let reachable: ClosedRange<Int>?
     let geometry: SongGeometry
 
     static func == (a: Self, b: Self) -> Bool {
         a.index == b.index && a.transpose == b.transpose && a.flats == b.flats
-            && a.sung == b.sung && a.current == b.current
+            && a.sung == b.sung && a.current == b.current && a.reachable == b.reachable
     }
 
     /// One laid-out piece: a word part's text, or the chord above it.
@@ -106,6 +110,7 @@ struct LyricLineView: View, Equatable {
         guard let word else { return Style.unsung }
         if word == current { return Style.sung }
         if let sung, sung.contains(word) { return Style.sung }
+        if let reachable, reachable.contains(word) { return Style.reachable }
         return Style.unsung
     }
 }

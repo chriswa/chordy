@@ -26,6 +26,8 @@ actor FollowEngine {
                       anchor: follower.anchor, heard: follower.heard, decision: follower.decision)
     }
 
+    func reach(at time: TimeInterval) -> Int { follower.reach(at: time) }
+
     /// Results computed before a reset come back with an older generation,
     /// and the view drops them.
     func reset(to word: Int, highlightFrom: Int?, generation: Int) {
