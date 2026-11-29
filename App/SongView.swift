@@ -12,8 +12,10 @@ struct SongView: View {
     @State private var generation = 0
     @State private var heard = HeardText()
     @State private var inputs: AsyncStream<(String, Bool, TimeInterval)>.Continuation?
-    /// Steps around the circle of fifths; + is clockwise (up a fifth).
-    @State private var fifths: Int
+    /// Semitones up (or down), −11…11.
+    @State private var shift: Int
+    /// The bar shows the key controls in place of what was heard.
+    @State private var transposing = false
     @State private var listener = SpeechListener()
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var geometry = SongGeometry()
@@ -34,10 +36,11 @@ struct SongView: View {
     init(song: Song) {
         self.song = song
         _engine = State(initialValue: FollowEngine(song: song))
-        _fifths = State(initialValue: SongPrefs.shared.fifths(song.id))
+        let s = SongPrefs.semitones(fifths: SongPrefs.shared.fifths(song.id))
+        _shift = State(initialValue: s > 6 ? s - 12 : s)
     }
 
-    private var transpose: Int { SongPrefs.semitones(fifths: fifths) }
+    private var transpose: Int { (shift % 12 + 12) % 12 }
     private var flats: Bool { Chord.prefersFlats(firstChord: song.firstChord, transposedBy: transpose) }
 
     var body: some View {
@@ -95,7 +98,7 @@ struct SongView: View {
             ticker.start()
             // Coming back from a chord keeps the same session log.
             if log == nil { log = SessionLog(songID: song.id) }
-            log?.log("open", ["song": song.id, "words": song.words.count, "fifths": fifths,
+            log?.log("open", ["song": song.id, "words": song.words.count, "shift": shift,
                               "voiceIsolation": listener.voiceIsolation,
                               "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String])
             startFollowing()
@@ -109,6 +112,7 @@ struct SongView: View {
             }
             if !Self.debugArgsUsed, let i = args.firstIndex(of: "-chord"), i + 1 < args.count { openChord = args[i + 1] }
             Self.debugArgsUsed = true
+            if args.contains("-keys") { transposing = true }   // key controls open
             if args.contains("-simulate") { toggleSimulation(); return }
             #endif
             startListening()
@@ -126,9 +130,12 @@ struct SongView: View {
             if phase == .active { if listener.state == .off, simulation == nil { startListening() } }
             else if phase == .background { listener.stop() }
         }
-        .onChange(of: fifths) { _, t in
-            SongPrefs.shared.setFifths(t, song.id)
-            log?.log("fifths", ["value": t, "semitones": SongPrefs.semitones(fifths: t)])
+        .onChange(of: shift) { _, s in
+            // Saved as steps around the circle of fifths, as earlier builds
+            // did: 7 × 7 ≡ 1 (mod 12), so 7s steps is s semitones.
+            let k = ((7 * s) % 12 + 12) % 12
+            SongPrefs.shared.setFifths(k > 6 ? k - 12 : k, song.id)
+            log?.log("shift", ["value": s])
         }
         .onChange(of: listener.state) { _, state in log?.log("listener", ["state": "\(state)"]) }
         .onChange(of: scenePhase) { _, phase in log?.log("scene", ["phase": "\(phase)"]) }
@@ -144,10 +151,10 @@ struct SongView: View {
         .padding(.bottom, 8)
     }
 
-    /// Double-tapping the key: the next key (from the original, clockwise)
-    /// where the song has the fewest chords that aren't favorites. Again
-    /// and again cycles through the keys that tie. With no favorites in any
-    /// key, back to the original.
+    /// The heart button: the next key (from the original, upward) where the
+    /// song has the fewest chords that aren't favorites. Again and again
+    /// cycles through the keys that tie. With no favorites in any key, back
+    /// to the original.
     private func nextFavoriteKey() -> Int {
         var chords: [ChordTones] = []
         for line in song.lines {
@@ -158,10 +165,10 @@ struct SongView: View {
         let keys = ChordTones.favoriteKeys(chords) { settings.isFavorite($0) }
         guard keys.count < 12 else { return 0 }
         let order = Array(0...6) + Array(-5...(-1))
-        let now = order.firstIndex { SongPrefs.semitones(fifths: $0) == transpose } ?? 0
+        let now = order.firstIndex { ($0 + 12) % 12 == transpose } ?? 0
         // The first tying key after the current one, wrapping around.
         for i in 1...12 where keys.contains(order[(now + i) % 12]) { return order[(now + i) % 12] }
-        return fifths
+        return shift
     }
 
     /// The song's chords as shown, in the order they first come up.
@@ -383,23 +390,33 @@ struct SongView: View {
             } label: {
                 micIcon.font(.title3).frame(width: 36, height: 36)
             }
-            StatusLine(state: listener.state, heard: heard, simulating: simulation != nil)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 0) {
-                // Around the circle of fifths: counter-clockwise is up a
-                // fourth, clockwise up a fifth; twelve steps is home again.
-                Button { fifths = fifths - 1 <= -12 ? 0 : fifths - 1 } label: {
-                    Image(systemName: "arrow.counterclockwise").frame(width: 36, height: 36)
-                }
-                Text(fifths == 0 ? "0" : fifths > 0 ? "+\(fifths)" : "\(fifths)")
-                    .font(.body.monospacedDigit().bold()).foregroundStyle(Style.chordColor)
-                    .frame(minWidth: 30)
-                    .onTapGesture(count: 2) { fifths = nextFavoriteKey() }
-                Button { fifths = fifths + 1 >= 12 ? 0 : fifths + 1 } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 36, height: 36)
+            Group {
+                if transposing {
+                    keyControls.transition(.move(edge: .trailing).combined(with: .opacity))
+                } else {
+                    StatusLine(state: listener.state, heard: heard, simulating: simulation != nil)
+                        .transition(.opacity)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Opens and closes the key controls. Closed, it still shows the
+            // key if the song is transposed.
+            Button {
+                withAnimation(.snappy(duration: 0.25)) { transposing.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    if transposing {
+                        Image(systemName: "xmark").font(.body.weight(.semibold))
+                    } else {
+                        if shift != 0 { Text(shiftLabel).font(.footnote.monospacedDigit().bold()).foregroundStyle(Style.chordColor) }
+                        Text("♯♭").font(.system(size: 19, weight: .semibold))
+                    }
+                }
+                .frame(minWidth: 36, minHeight: 36)
+                .contentShape(Rectangle())
+            }
             .buttonStyle(.borderless)
+            .accessibilityLabel(transposing ? "Close key controls" : "Change key")
         }
         // Inset from the sides for the screen's rounded corners, and pulled
         // halfway down into the home indicator's space, which is otherwise
@@ -407,6 +424,34 @@ struct SongView: View {
         .padding(.horizontal, 26).padding(.top, 6)
         .padding(.bottom, -bottomInset / 2)
         .background(.bar)
+    }
+
+    private var shiftLabel: String { shift == 0 ? "0" : shift > 0 ? "+\(shift)" : "\(shift)" }
+
+    /// Down a semitone, the key, up a semitone; and the heart jumps to the
+    /// next key that suits your favorite chords. Twelve either way is home.
+    private var keyControls: some View {
+        HStack(spacing: 4) {
+            Spacer(minLength: 0)
+            Button { shift = nextFavoriteKey() } label: {
+                Image(systemName: "heart")
+                    .overlay { Image(systemName: "questionmark").font(.system(size: 8, weight: .heavy)).offset(y: -1) }
+                    .font(.title3).frame(width: 40, height: 36)
+            }
+            .accessibilityLabel("Next key for your favorite chords")
+            Button { shift = shift - 1 <= -12 ? 0 : shift - 1 } label: {
+                Image(systemName: "minus").font(.body.weight(.semibold)).frame(width: 40, height: 36)
+            }
+            Text(shiftLabel)
+                .font(.body.monospacedDigit().bold()).foregroundStyle(Style.chordColor)
+                .frame(minWidth: 34)
+                .contentTransition(.numericText(value: Double(shift)))
+                .animation(.snappy, value: shift)
+            Button { shift = shift + 1 >= 12 ? 0 : shift + 1 } label: {
+                Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 40, height: 36)
+            }
+        }
+        .buttonStyle(.borderless)
     }
 
     @ViewBuilder private var micIcon: some View {
@@ -421,18 +466,9 @@ struct SongView: View {
     private var menu: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                Button("Start from the top", systemImage: "arrow.up.to.line") {
-                    withAnimation { scroll.scrollTo(edge: .top) }
-                    followFrom(0, reason: "top")
-                }
                 Toggle("Voice isolation", systemImage: "person.wave.2", isOn: Binding(
                     get: { listener.voiceIsolation },
                     set: { listener.voiceIsolation = $0; if listener.state != .off { startListening() } }))
-                Button("Back to the original key", systemImage: "arrow.uturn.backward") { fifths = 0 }
-                    .disabled(fifths == 0)
-                Button(simulation == nil ? "Simulate singing" : "Stop simulation", systemImage: "play.circle") {
-                    toggleSimulation()
-                }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }

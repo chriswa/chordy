@@ -164,17 +164,14 @@ extension ChordTones {
         return c
     }
 
-    /// The keys, as steps around the circle of fifths, where the fewest of
-    /// a song's chords are ones you don't count as favorites. In order from
-    /// the original key clockwise: 0, +1 … +6, then −5 … −1. Every key ties
-    /// when there are no favorites among any of them.
+    /// The keys, in semitones from the original, where the fewest of a
+    /// song's chords are ones you don't count as favorites. In order from
+    /// the original key up: 0, +1 … +6, then −5 … −1. Every key ties when
+    /// there are no favorites among any of them.
     public static func favoriteKeys(_ chords: [ChordTones], isFavorite: (ChordTones) -> Bool) -> [Int] {
         let steps = Array(0...6) + Array(-5...(-1))
         let distinct = Array(Set(chords))
-        let costs = steps.map { k in
-            let semitones = ((7 * k) % 12 + 12) % 12
-            return distinct.filter { !isFavorite($0.transposed(by: semitones)) }.count
-        }
+        let costs = steps.map { k in distinct.filter { !isFavorite($0.transposed(by: k)) }.count }
         let best = costs.min() ?? 0
         return zip(steps, costs).filter { $0.1 == best }.map(\.0)
     }
