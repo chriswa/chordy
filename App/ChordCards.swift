@@ -55,7 +55,7 @@ private struct MiniChart: View {
             let marker: CGFloat = 9
             let gap = min(9, (size.width - 10) / CGFloat(n - 1))
             let left = (size.width - gap * CGFloat(n - 1)) / 2
-            let elision: CGFloat = first > 1 ? 10 : 0
+            let elision: CGFloat = first > 1 ? 15 : 0
             let top = marker + 1 + elision
             let fretH = (size.height - top - 2) / CGFloat(count)
             let x = { (s: Int) in left + CGFloat(s) * gap }
@@ -64,24 +64,26 @@ private struct MiniChart: View {
             let dot = min(gap * 0.8, fretH * 0.8)
 
             for s in 0..<n {
-                ctx.stroke(Path { $0.move(to: CGPoint(x: x(s), y: top - elision / 2)); $0.addLine(to: CGPoint(x: x(s), y: top + CGFloat(count) * fretH)) },
+                ctx.stroke(Path { $0.move(to: CGPoint(x: x(s), y: top - elision + 2)); $0.addLine(to: CGPoint(x: x(s), y: top + CGFloat(count) * fretH)) },
                            with: .color(ink.opacity(0.6)), lineWidth: 0.75)
             }
-            for k in 0...count {
+            // Past the break, the first fret has no line of its own above it.
+            for k in (first > 1 ? 1 : 0)...count {
                 let fy = top + CGFloat(k) * fretH
                 let nut = k == 0 && first == 1
                 ctx.stroke(Path { $0.move(to: CGPoint(x: x(0), y: fy)); $0.addLine(to: CGPoint(x: x(n - 1), y: fy)) },
                            with: .color(ink.opacity(nut ? 1 : 0.4)), lineWidth: nut ? 2.5 : 0.75)
             }
             if first > 1 {
-                let zy = top - elision / 2
+                let zy = top - elision + 2
                 ctx.stroke(zigzag(from: x(0) - 3, to: x(n - 1) + 3, y: zy, height: 4, step: 4),
                            with: .color(ink), lineWidth: 1)
+                // The fret number, centered under the break.
                 let badge = ctx.resolve(Text("\(first)").font(.system(size: 8, weight: .bold)).foregroundStyle(.white))
-                let w = max(badge.measure(in: size).width + 5, 11)
-                ctx.fill(Path(roundedRect: CGRect(x: x(0) - w / 2, y: zy - 5.5, width: w, height: 11), cornerRadius: 5.5),
+                let w = max(badge.measure(in: size).width + 5, 11), mid = (x(0) + x(n - 1)) / 2, by = zy + 8
+                ctx.fill(Path(roundedRect: CGRect(x: mid - w / 2, y: by - 5, width: w, height: 10), cornerRadius: 5),
                          with: .color(Style.chordColor))
-                ctx.draw(badge, at: CGPoint(x: x(0), y: zy))
+                ctx.draw(badge, at: CGPoint(x: mid, y: by))
             }
             guard voicing != nil else { return }
             for s in 0..<n {

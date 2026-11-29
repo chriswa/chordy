@@ -339,7 +339,10 @@ struct FretboardView: View {
     }
 
     /// Room for the jagged break when the chart starts up the neck.
-    private var elision: CGFloat { window.first > 1 ? 28 : 0 }
+    /// The break's own strip: the zigzag at its top, the fret badge under
+    /// it, and no fret line below, so the strip belongs to the first fret.
+    private var elision: CGFloat { window.first > 1 ? 36 : 0 }
+    private var zigzagY: CGFloat { nutY - elision + 7 }
     private var nutY: CGFloat { markerHeight + (building ? openHeight : 0) + elision }
     private var boardHeight: CGFloat { nutY + CGFloat(window.count) * fretHeight + namesHeight }
 
@@ -385,13 +388,13 @@ struct FretboardView: View {
                 let bottom = nutY + CGFloat(count) * fretHeight
                 for s in 0..<n {
                     var p = Path()
-                    p.move(to: CGPoint(x: x(s), y: nutY - elision / 2))
+                    p.move(to: CGPoint(x: x(s), y: elision > 0 ? zigzagY : nutY))
                     p.addLine(to: CGPoint(x: x(s), y: bottom))
                     // Lower strings are drawn thicker.
                     ctx.stroke(p, with: .color(.primary.opacity(0.7)),
                                lineWidth: 1 + CGFloat(max(0, 64 - tuning[s])) / 24)
                 }
-                for k in 0...count {
+                for k in (first > 1 ? 1 : 0)...count {
                     var p = Path()
                     let fy = nutY + CGFloat(k) * fretHeight
                     p.move(to: CGPoint(x: x(0), y: fy))
@@ -400,7 +403,7 @@ struct FretboardView: View {
                     ctx.stroke(p, with: .color(.primary.opacity(nut ? 1 : 0.45)), lineWidth: nut ? 5 : 1)
                 }
                 if first > 1 {
-                    ctx.stroke(zigzag(from: x(0) - 10, to: x(n - 1) + 10, y: nutY - elision / 2, height: 10, step: 9),
+                    ctx.stroke(zigzag(from: x(0) - 10, to: x(n - 1) + 10, y: zigzagY, height: 10, step: 9),
                                with: .color(.primary), style: StrokeStyle(lineWidth: 2, lineJoin: .miter))
                 }
             }
@@ -418,7 +421,7 @@ struct FretboardView: View {
                     .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(Style.chordColor, in: Capsule())
                     .fixedSize()
-                    .position(x: x(0), y: nutY - elision / 2)
+                    .position(x: (x(0) + x(n - 1)) / 2, y: zigzagY + 18)
             }
 
             switch content {
