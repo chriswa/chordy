@@ -183,16 +183,17 @@ struct SplitMix: RandomNumberGenerator {
     }
 
     @Test func quickJumpsDontAddUp() throws {
-        // Three lines in one go is allowed, but then it has to wait for the
-        // reservoir to refill before going on to the next.
+        // Three lines in one go is allowed, but that empties the reservoir:
+        // a tenth of a second later it only reaches a third of a line on.
         let song = try loadSong("regina-spektor--on-the-radio")
         let lines = song.lines.compactMap { if case .lyrics(let l) = $0 { l.wordRange } else { nil } }
         let f = LyricFollower(song: song)
         f.receive(sung(song, lines[0].lowerBound..<lines[2].upperBound), isFinal: true, at: 0)
         #expect(f.position == lines[2].upperBound - 1)
-        f.receive(sung(song, lines[3]), isFinal: true, at: 0.3)
-        #expect(f.position == lines[2].upperBound - 1)
-        f.receive(sung(song, lines[3]), isFinal: false, at: 0.8)
+        // "Right through that screaming crowd": 0.3 of a line is one word.
+        f.receive(sung(song, lines[3]), isFinal: false, at: 0.1)
+        #expect(f.position == lines[3].lowerBound)
+        f.receive(sung(song, lines[3]), isFinal: false, at: 0.5)
         #expect(f.position == lines[3].upperBound - 1)
     }
 

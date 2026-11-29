@@ -16,15 +16,16 @@ public final class LyricFollower {
         public var tail = 10
         public var lookBack = 20
         public var lookAhead = 120
-        /// Matching never reaches past this many lyric lines beyond the line
-        /// of the last word sung. Choruses repeat, and a good stretch of one
-        /// would otherwise jump straight to a later copy of it.
-        public var lookAheadLines = 3
-        /// Moving on to later lines spends from a reservoir of
-        /// `lookAheadLines` lines, which refills at this many lines a
-        /// second. So a run of quick jumps can't add up to a dash down the
-        /// page, but even very fast singing never runs it dry.
-        public var lineRefill = 1.5
+        /// How far ahead matching can reach, in lyric lines. Choruses
+        /// repeat, and a good stretch of one would otherwise jump straight
+        /// to a later copy of it.
+        ///
+        /// It's a reservoir: moving ahead spends it, in lines and fractions
+        /// of a line (each word is its share of its line), and it refills at
+        /// `lineRefill` lines a second. So a run of quick jumps can't add up
+        /// to a dash down the page, but fast singing never runs it dry.
+        public var lookAheadLines = 3.0
+        public var lineRefill = 3.0
         /// Minimum alignment score to move. An exact content word scores 1.4.
         public var threshold = 1.8
         public var expectedBonus = 0.6
@@ -41,9 +42,9 @@ public final class LyricFollower {
     }
 
     public let words: [String]
-    /// The line each word is on, and the end of each line's words.
-    private let lineOf: [Int]
-    private let lineEnds: [Int]
+    /// How far down the lyrics each word ends, in lines: the last word of
+    /// line 0 ends at 1, halfway through line 1 is 1.5. Empty without lines.
+    private let progress: [Double]
     public var tuning = Tuning()
     /// Index of the last word sung, or `anchor - 1` before any.
     public private(set) var position: Int
@@ -83,10 +84,13 @@ public final class LyricFollower {
     /// Without them only `lookAhead` limits how far ahead matching goes.
     public init(words: [String], lines: [Range<Int>] = []) {
         self.words = words
-        var lineOf = Array(repeating: 0, count: words.count)
-        for (n, r) in lines.enumerated() { for i in r where i < words.count { lineOf[i] = n } }
-        self.lineOf = lineOf
-        self.lineEnds = lines.map(\.upperBound)
+        var progress = Array(repeating: 0.0, count: lines.isEmpty ? 0 : words.count)
+        for (n, r) in lines.enumerated() {
+            for i in r where i < progress.count {
+                progress[i] = Double(n) + Double(i - r.lowerBound + 1) / Double(r.count)
+            }
+        }
+        self.progress = progress
         self.keys = words.map { WordKey($0) }
         self.pairKeys = zip(keys, keys.dropFirst()).map { $0 + $1 }
         self.anchor = 0
@@ -145,13 +149,14 @@ public final class LyricFollower {
         guard !hyp.isEmpty, !keys.isEmpty else { return false }
         let lo = max(0, position - tuning.lookBack)
         var hi = min(keys.count, max(position, 0) + tuning.lookAhead)
-        let line = self.line(of: position)
-        if !lineEnds.isEmpty {
+        let from = progress(at: position)
+        if !progress.isEmpty {
             let elapsed = reservoirTime.map { max(0, time - $0) } ?? 0
-            reservoir = min(Double(tuning.lookAheadLines), reservoir + elapsed * tuning.lineRefill)
+            reservoir = min(tuning.lookAheadLines, reservoir + elapsed * tuning.lineRefill)
             reservoirTime = time
-            let ahead = Int((reservoir + 1e-9).rounded(.down))
-            hi = min(hi, line + ahead < 0 ? 0 : lineEnds[min(lineEnds.count - 1, line + ahead)])
+            var reach = max(position + 1, lo)
+            while reach < hi, progress[reach] <= from + reservoir + 1e-9 { reach += 1 }
+            hi = reach
         }
         guard lo < hi else { return false }
         let lyr = Array(keys[lo..<hi])
@@ -211,7 +216,7 @@ public final class LyricFollower {
         if let stay, stay >= bestScore + 0.5 { decision.outcome = "stayed"; return false }
         if bestIndex > position {
             backtrack = nil
-            reservoir -= Double(self.line(of: bestIndex) - line)
+            reservoir -= progress(at: bestIndex) - from
             position = bestIndex
             decision.outcome = "moved"
             decision.heldSince = nil
@@ -234,9 +239,9 @@ public final class LyricFollower {
         return true
     }
 
-    /// The line `index` is on; -1 before the first word.
-    private func line(of index: Int) -> Int {
-        index < 0 || lineOf.isEmpty ? -1 : lineOf[min(index, lineOf.count - 1)]
+    /// `progress` of word `index`; 0 before the first.
+    private func progress(at index: Int) -> Double {
+        index < 0 || progress.isEmpty ? 0 : progress[min(index, progress.count - 1)]
     }
 
     private func key(_ word: String) -> WordKey {
