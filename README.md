@@ -23,7 +23,6 @@ gitignored and your library stays on your Mac.
   (`brew install xcodegen`)
 - An iPhone on iOS 27, paired with the Mac for wireless install
   (Xcode → Window → Devices and Simulators)
-- An Apple Developer account (a free one works for development builds)
 - A paid Apple Developer Program membership (for iCloud, which keeps each
   Apple account's settings). People using the app don't need one.
 - Tailscale on the Mac and the iPhone, on the same tailnet, with HTTPS
@@ -64,8 +63,8 @@ gitignored and your library stays on your Mac.
    It installs `scripts/server.py` as a launchd agent and publishes it on your
    tailnet with `tailscale serve` on port 8443; it also listens on the local
    network on port 8787 (allow incoming connections for python3 if macOS
-   asks). It prints the address it's
-   serving at; the host part should match `CHORDY_SERVER_HOST`. The log is
+   asks). It prints the address it's serving at; the host part should match
+   `CHORDY_SERVER_HOST`. The log is
    `logs/server.log`.
 
 3. **The app.** Build and install it on the phone over Wi-Fi:
