@@ -17,7 +17,7 @@ actor FollowEngine {
     private let follower: LyricFollower
     private var generation = 0
 
-    init(words: [String]) { follower = LyricFollower(words: words) }
+    init(song: Song) { follower = LyricFollower(song: song) }
 
     func receive(_ text: String, isFinal: Bool, at time: TimeInterval) -> Update {
         let from = follower.position
@@ -28,9 +28,9 @@ actor FollowEngine {
 
     /// Results computed before a reset come back with an older generation,
     /// and the view drops them.
-    func reset(to word: Int, generation: Int) {
+    func reset(to word: Int, highlightFrom: Int?, generation: Int) {
         self.generation = generation
-        follower.reset(to: word)
+        follower.reset(to: word, highlightFrom: highlightFrom)
     }
 }
 

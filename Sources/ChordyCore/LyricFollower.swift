@@ -16,6 +16,10 @@ public final class LyricFollower {
         public var tail = 10
         public var lookBack = 20
         public var lookAhead = 120
+        /// Matching never reaches past this many lyric lines beyond the line
+        /// of the last word sung. Choruses repeat, and a good stretch of one
+        /// would otherwise jump straight to a later copy of it.
+        public var lookAheadLines = 3
         /// Minimum alignment score to move. An exact content word scores 1.4.
         public var threshold = 1.8
         public var expectedBonus = 0.6
@@ -32,6 +36,9 @@ public final class LyricFollower {
     }
 
     public let words: [String]
+    /// The line each word is on, and the end of each line's words.
+    private let lineOf: [Int]
+    private let lineEnds: [Int]
     public var tuning = Tuning()
     /// Index of the last word sung, or `anchor - 1` before any.
     public private(set) var position: Int
@@ -64,21 +71,36 @@ public final class LyricFollower {
     /// A jump back waiting for `backtrackDelay` to pass.
     private var backtrack: (index: Int, since: TimeInterval, last: TimeInterval)?
 
-    public init(words: [String]) {
+    /// `lines`: each lyric line's words, as ranges into `words`, in order.
+    /// Without them only `lookAhead` limits how far ahead matching goes.
+    public init(words: [String], lines: [Range<Int>] = []) {
         self.words = words
+        var lineOf = Array(repeating: 0, count: words.count)
+        for (n, r) in lines.enumerated() { for i in r where i < words.count { lineOf[i] = n } }
+        self.lineOf = lineOf
+        self.lineEnds = lines.map(\.upperBound)
         self.keys = words.map { WordKey($0) }
         self.pairKeys = zip(keys, keys.dropFirst()).map { $0 + $1 }
         self.anchor = 0
         self.position = -1
     }
 
+    public convenience init(song: Song) {
+        self.init(words: song.words, lines: song.lines.compactMap {
+            if case .lyrics(let l) = $0 { return l.wordRange } else { return nil }
+        })
+    }
+
     /// What was heard most recently, for display.
     public var heard: String { (finalized.suffix(12) + volatile).joined(separator: " ") }
 
     /// Start following from `index`, forgetting what was heard before.
-    public func reset(to index: Int) {
-        anchor = max(0, min(index, words.count))
-        position = anchor - 1
+    /// `highlightFrom` moves the anchor further back than `index`, so the
+    /// words before it count as already sung.
+    public func reset(to index: Int, highlightFrom: Int? = nil) {
+        let index = max(0, min(index, words.count))
+        anchor = min(index, max(0, highlightFrom ?? index))
+        position = index - 1
         finalized = []
         volatile = []
         backtrack = nil
@@ -113,7 +135,11 @@ public final class LyricFollower {
         decision = Decision(outcome: "empty")
         guard !hyp.isEmpty, !keys.isEmpty else { return false }
         let lo = max(0, position - tuning.lookBack)
-        let hi = min(keys.count, max(position, 0) + tuning.lookAhead)
+        var hi = min(keys.count, max(position, 0) + tuning.lookAhead)
+        if !lineEnds.isEmpty {
+            let line = position >= 0 ? lineOf[min(position, keys.count - 1)] : -1
+            hi = min(hi, lineEnds[min(lineEnds.count - 1, max(0, line + tuning.lookAheadLines))])
+        }
         guard lo < hi else { return false }
         let lyr = Array(keys[lo..<hi])
         let m = hyp.count, n = lyr.count

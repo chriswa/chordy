@@ -23,7 +23,7 @@ struct SongView: View {
 
     init(song: Song) {
         self.song = song
-        _engine = State(initialValue: FollowEngine(words: song.words))
+        _engine = State(initialValue: FollowEngine(song: song))
         _fifths = State(initialValue: SongPrefs.shared.fifths(song.id))
     }
 
@@ -52,13 +52,14 @@ struct SongView: View {
              g.contentSize.height, g.contentInsets.top, g.contentSize.width]
         } action: { _, v in
             geometry.visibleTop = v[0]; geometry.visibleHeight = v[1]; geometry.contentHeight = v[2]; geometry.insetTop = v[3]; geometry.contentWidth = v[4]
+            if userScrolling { followFromScroll() }
         }
         .onScrollPhaseChange { _, phase in
             switch phase {
             case .tracking, .interacting, .decelerating:
                 userScrolling = true
             case .idle:
-                if userScrolling { userScrolling = false; followFromVisibleTop() }
+                if userScrolling { userScrolling = false; followFromScroll() }
             default: break
             }
         }
@@ -177,21 +178,29 @@ struct SongView: View {
         heard.text = u.heard
     }
 
-    private func followFrom(_ word: Int, reason: String = "tap") {
+    /// Listen from `word` on. `highlightFrom` marks the words from there up
+    /// to `word` as already sung.
+    private func followFrom(_ word: Int, highlightFrom: Int? = nil, reason: String = "tap") {
         log?.log("anchor", ["reason": reason, "word": word, "visibleTop": Double(geometry.visibleTop)])
         generation += 1
-        anchor = max(0, min(word, song.words.count))
-        position = anchor - 1
+        let word = max(0, min(word, song.words.count))
+        anchor = min(word, max(0, highlightFrom ?? word))
+        position = word - 1
         heard.text = ""
         let engine = engine, gen = generation
-        Task { await engine.reset(to: word, generation: gen) }
+        Task { await engine.reset(to: word, highlightFrom: highlightFrom, generation: gen) }
     }
 
-    /// After a swipe, listen for the first line on screen.
-    private func followFromVisibleTop() {
-        let top = geometry.visibleTop
-        let first = geometry.words.filter { $0.value.minY >= top - 1 }.map(\.key).min()
-        followFrom(first ?? song.words.count, reason: "swipe")
+    /// While the user scrolls, the cursor follows the middle of the screen:
+    /// everything above it counts as sung, a row at a time. Scrolled up to
+    /// the top, it's back to the start of the song.
+    private func followFromScroll() {
+        let g = geometry
+        let mid = g.visibleTop + g.visibleHeight * 0.5
+        let next = g.visibleTop <= 4 ? 0
+            : g.words.filter { $0.value.midY > mid }.map(\.key).min() ?? song.words.count
+        guard next != position + 1 || anchor != 0 else { return }
+        followFrom(next, highlightFrom: 0, reason: "scroll")
     }
 
     /// Called every frame. The scroll runs at the singing pace (how fast
