@@ -98,7 +98,10 @@ def claude(prompt: str, timeout: int) -> str:
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("CLAUDE", "ANTHROPIC")) and k not in {"CLAUDECODE", "AI_AGENT"}}
     env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    cmd = [CLAUDE, "-p", prompt, "--output-format", "json", "--permission-mode", "bypassPermissions"]
+    # No MCP servers (the user's connectors include Gmail) and no subagents or
+    # browser: only the built-in tools the skills use.
+    cmd = [CLAUDE, "-p", prompt, "--output-format", "json", "--permission-mode", "bypassPermissions",
+           "--strict-mcp-config", "--tools", "Bash,Read,Glob,Grep,Edit,Write,WebSearch,WebFetch"]
     log("claude:", prompt)
     started = time.time()
     proc = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout,
