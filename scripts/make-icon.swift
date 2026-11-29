@@ -1,4 +1,4 @@
-// Draws the app icon: the chord chart for A minor on guitar (002210), drawn like
+// Draws the app icon: the chord chart for E13 on guitar (000122), drawn like
 // ChordView draws it in dark mode, spelling CHORDY in orange. Run: swift scripts/make-icon.swift
 import AppKit
 
@@ -22,9 +22,9 @@ ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
 let ink = rgb(0xffffff)
 let orange = rgb(0xff9f0a)            // Color.orange in dark mode
-// Am with the low E played open (002210; the E is in the chord, so it still
-// sounds as Am), giving all six strings a letter.
-let frets = args.count > 1 ? args[1].map { Int(String($0))! } : [0, 0, 2, 2, 1, 0]   // low E to high e
+// E13 (000122): a full six-string shape that only steps down, so CHORDY
+// reads from top left to bottom right.
+let frets = args.count > 1 ? args[1].map { Int(String($0))! } : [0, 0, 0, 1, 2, 2]   // low E to high e
 let letters = Array("CHORDY")
 let fretCount = max(3, frets.max()!)
 let left: CGFloat = 172, spacing: CGFloat = 136    // strings 172…852
