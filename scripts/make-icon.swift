@@ -1,4 +1,4 @@
-// Draws the app icon: the chord chart for F13 on guitar (111233), drawn like
+// Draws the app icon: the chord chart for E13 on guitar (000122), drawn like
 // ChordView draws it in dark mode, spelling CHORDY in orange. Run: swift scripts/make-icon.swift
 import AppKit
 
@@ -22,9 +22,9 @@ ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
 let ink = rgb(0xffffff)
 let orange = rgb(0xff9f0a)            // Color.orange in dark mode
-// F13 (111233), barred at the first fret: a full six-string shape that only
-// steps down, so CHORDY reads from top left to bottom right.
-let frets = args.count > 1 ? args[1].map { Int(String($0))! } : [1, 1, 1, 2, 3, 3]   // low E to high e
+// E13 (000122): a full six-string shape that only steps down, so CHORDY
+// reads from top left to bottom right.
+let frets = args.count > 1 ? args[1].map { Int(String($0))! } : [0, 0, 0, 1, 2, 2]   // low E to high e
 let letters = Array("CHORDY")
 let fretCount = max(3, frets.max()!)
 let left: CGFloat = 172, spacing: CGFloat = 136    // strings 172…852
@@ -51,8 +51,8 @@ ctx.fill(CGRect(x: x(0) - 4.5, y: nutY - 30, width: x(5) - x(0) + 9, height: 34)
 
 // Each letter is centred on its string: above the nut if open, mid-fret if
 // fretted.
-let base = NSFont.systemFont(ofSize: 190, weight: .black)
-let font = NSFont(descriptor: base.fontDescriptor.withDesign(.rounded)!, size: 190)! as CTFont
+let base = NSFont.systemFont(ofSize: 160, weight: .black)
+let font = NSFont(descriptor: base.fontDescriptor.withDesign(.rounded)!, size: 160)! as CTFont
 var placed: [(path: CGPath, y: CGFloat, fretted: Bool)] = []
 for (s, f) in frets.enumerated() {
     var ch = [UniChar](String(letters[s]).utf16), glyph = CGGlyph()
@@ -60,7 +60,7 @@ for (s, f) in frets.enumerated() {
     var flip = CGAffineTransform(scaleX: 1, y: -1)
     let path = CTFontCreatePathForGlyph(font, glyph, &flip)!
     let box = path.boundingBoxOfPath
-    let cy = f == 0 ? nutY - 120 : nutY + (CGFloat(f) - 0.5) * fretH
+    let cy = f == 0 ? nutY - 110 : nutY + (CGFloat(f) - 0.5) * fretH
     var move = CGAffineTransform(translationX: x(s) - box.midX, y: cy - box.midY)
     placed.append((path.copy(using: &move)!, cy, f > 0))
 }
@@ -68,7 +68,7 @@ for (s, f) in frets.enumerated() {
 // first so a neighbour's disc can't cover part of a letter.
 ctx.setFillColor(rgb(0x000000))
 for (s, p) in placed.enumerated() where p.fretted {
-    let r: CGFloat = 82
+    let r: CGFloat = 70
     ctx.fillEllipse(in: CGRect(x: x(s) - r, y: p.y - r, width: 2 * r, height: 2 * r))
 }
 ctx.setFillColor(orange)
