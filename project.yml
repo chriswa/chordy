@@ -65,7 +65,7 @@ targets:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - Demo
+      - Demo/Tour
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chriswa.chordy.demo

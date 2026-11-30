@@ -10,8 +10,11 @@ final class DemoTour: XCTestCase {
     let app = XCUIApplication()
     var marks: FileHandle?
 
-    func mark(_ name: String) {
-        let line = "\(name) \(Date().timeIntervalSince1970)\n"
+    /// `at`: where a tap lands, in points, for the edit to show it.
+    func mark(_ name: String, at point: CGPoint? = nil) {
+        var line = "\(name) \(Date().timeIntervalSince1970)"
+        if let point { line += " \(point.x) \(point.y)" }
+        line += "\n"
         marks?.write(Data(line.utf8))
     }
 
@@ -38,11 +41,11 @@ final class DemoTour: XCTestCase {
         pause(3)
 
         // Add a song: search, pick one, and it's on its way.
-        app.buttons["Add song"].tap()
-        mark("add")
+        tap(app.buttons["Add song"], "add")
         let field = app.textFields.firstMatch
         wait(field)
         pause(0.8)
+        mark("type")
         field.typeText("dont stop believin")
         pause(0.6)
         mark("search")
@@ -51,11 +54,9 @@ final class DemoTour: XCTestCase {
         wait(journey, 330)
         mark("results")
         pause(2)
-        journey.tap()
-        mark("picked")
+        tap(journey, "pick")
         pause(1.5)
-        app.buttons["Done"].tap()
-        mark("adding")
+        tap(app.buttons["Done"], "adding")
         let added = app.buttons.matching(NSPredicate(format: "label CONTAINS \"Don't Stop\"")).firstMatch
         wait(added, 330)
         mark("added")
@@ -63,65 +64,61 @@ final class DemoTour: XCTestCase {
 
         // The song comes in a key full of barre chords. The heart moves it
         // to the key with the most favorite chords.
-        added.tap()
-        mark("song")
-        pause(4)
-        app.buttons["Change key"].tap()
-        mark("keys")
+        tap(added, "song")
+        pause(5)
+        tap(app.buttons["Change key"], "keys")
         pause(1.5)
-        app.buttons["Next key for your favorite chords"].tap()
-        mark("heart")
+        tap(app.buttons["Next key for your favorite chords"], "heart")
         pause(3.5)
-        app.buttons["Close key controls"].tap()
+        tap(app.buttons["Close key controls"], "closeKeys")
         pause(1.2)
 
         // Sing: it follows along and scrolls, hands free.
-        app.buttons["Listen"].tap()
-        mark("sing")
-        pause(24)
-        app.buttons["Stop listening"].tap()
-        mark("sung")
+        tap(app.buttons["Listen"], "sing")
+        pause(26)
+        tap(app.buttons["Stop listening"], "sung")
         pause(1)
 
         // A chord, on guitar and ukulele.
         let g = app.staticTexts.matching(NSPredicate(format: "label == 'G'")).allElementsBoundByIndex
             .filter { $0.isHittable }
             .min { abs($0.frame.midY - 400) < abs($1.frame.midY - 400) }
-        try XCTUnwrap(g).tap()
-        mark("chord")
+        tap(try XCTUnwrap(g), "chord")
         pause(2.5)
-        app.buttons["Ukulele"].tap()
-        mark("ukulele")
+        tap(app.buttons["Ukulele"], "ukulele")
         pause(2.5)
-        app.buttons["Guitar"].tap()
+        tap(app.buttons["Guitar"], "guitar")
         pause(1.5)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.navigationBars.buttons.element(boundBy: 0), "back")
         pause(0.8)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.navigationBars.buttons.element(boundBy: 0), "back2")
         pause(1.2)
 
         // Favorites, and the explorer: love a new chord, and build your own
         // fingering of it.
-        app.buttons["Chords"].tap()
-        mark("favorites")
+        tap(app.buttons["Chords"], "favorites")
         pause(3.5)
-        app.buttons["Explore chords"].tap()
-        mark("explore")
+        tap(app.buttons["Explore chords"], "explore")
         pause(1.5)
-        app.buttons["maj7"].tap()
+        tap(app.buttons["maj7"], "maj7")
         pause(1.5)
-        app.buttons["Not a favorite"].tap()
-        mark("loved")
+        tap(app.buttons["Not a favorite"], "love")
         pause(1.5)
-        app.segmentedControls.element(boundBy: 1).buttons["Custom"].tap()
-        mark("build")
-        pause(1.5)
+        tap(app.segmentedControls.element(boundBy: 1).buttons["Custom"], "custom")
+        pause(1)
         try build([(1, 3), (2, 2), (3, 0), (4, 0), (5, 0)])   // x32000
         pause(2.5)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        mark("end")
+        tap(app.navigationBars.buttons.element(boundBy: 0), "end")
         pause(4)
         mark("done")
+    }
+
+    /// Marks the moment, then taps (which waits for the app to settle).
+    func tap(_ element: XCUIElement, _ name: String) {
+        wait(element)
+        let f = element.frame
+        mark(name, at: CGPoint(x: f.midX, y: f.midY))
+        element.tap()
     }
 
     /// Taps notes on the build-your-own fretboard: (string, fret), strings
@@ -134,8 +131,9 @@ final class DemoTour: XCTestCase {
         // Open strings sit in their own row above the nut (ChordView's FretboardView).
         let open = try XCTUnwrap(tones.map(\.midY).min())
         let nut = open + 23   // the open row is 46 high, centred 23 above the nut
-        for (string, fret) in notes {
+        for (i, (string, fret)) in notes.enumerated() {
             let y = fret == 0 ? open : nut + (CGFloat(fret) - 0.5) * 46
+            mark(i == 0 ? "build" : "note", at: CGPoint(x: xs[string], y: y))
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: xs[string], dy: y)).tap()
             pause(0.7)
         }

@@ -11,4 +11,4 @@ __pycache__/
 Songs/
 # Team ID, server host and phone: your own copy of Local.xcconfig.example.
 Local.xcconfig
-demo/out/
+Demo/out/
