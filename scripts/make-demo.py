@@ -8,6 +8,8 @@ Narration is Kokoro TTS; each line's length is checked against its shots.
 
   build/demo-venv/bin/python scripts/make-demo.py [Demo/out]
 
+It also writes the README's screenshots, docs/screenshots/.
+
 Needs Pillow (python3 -m venv build/demo-venv && build/demo-venv/bin/pip
 install pillow), ffmpeg, and Kokoro (KOKORO_PYTHON: a Python with the
 kokoro package and its model downloaded).
@@ -228,6 +230,46 @@ def end_card(path: Path):
     img.save(path)
 
 
+# MARK: screenshots
+
+# README screenshots: (file, mark, seconds after it, caption under it).
+SCREENSHOTS = [
+    ("library", "added", 1.5, "Your songs"),
+    ("add-song", "results", 1.5, "Add any song by name"),
+    ("key", "heart", 1.2, "One tap to your favorite chords"),
+    ("singing", "sing", 11, "Scrolls along as you sing"),
+    ("chord", "chord", 2.0, "Tap a chord to see how to play it"),
+    ("ukulele", "ukulele", 2.0, "Guitar or ukulele"),
+    ("favorites", "end", 1.5, "Your favorite chords"),
+    ("build", "end", -1.5, "Build your own fingerings"),
+]
+
+
+def screenshots(m, out: Path):
+    """Frames from the recording, each with its caption drawn under it, so
+    they're all one size and line up in the README whatever the caption."""
+    out.mkdir(parents=True, exist_ok=True)
+    w, h, strip = 603, 1311, 84
+    for name, mark, offset, text in SCREENSHOTS:
+        t = at(m, (mark, offset))
+        frame = OUT / "work" / f"shot-{name}.png"
+        # The recording only has frames where the screen changed: fill them in
+        # before picking the moment, or the next change gets picked instead.
+        run(["-ss", f"{max(t - 20, 0):.2f}", "-i", str(OUT / "raw.mov"), "-vf",
+             f"fps={FPS},trim=start={min(t, 20):.2f},scale={w}:-1:flags=lanczos", "-frames:v", "1", str(frame)])
+        img = Image.new("RGBA", (w, h + strip), (0, 0, 0, 0))
+        mask = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), 40, fill=255)
+        img.paste(Image.open(frame).convert("RGB"), (0, 0), mask)
+        d = ImageDraw.Draw(img)
+        f = font(36, "Semibold")
+        y = h + 26
+        for line in wrap(d, text, f, w - 40):
+            d.text(((w - d.textlength(line, font=f)) / 2, y), line, font=f, fill=(128, 136, 144))
+            y += 46
+        img.save(out / f"{name}.png", optimize=True)
+
+
 # MARK: cutting
 
 def run(args: list[str]):
@@ -242,6 +284,7 @@ def main():
     screen_mask(work / "mask.png")
     tap_dot(work / "tap.png")
     end_card(work / "end.png")
+    screenshots(m, ROOT / "docs/screenshots")
 
     # The shots on the edit's timeline.
     timeline, t = [], 0.0

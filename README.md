@@ -6,32 +6,18 @@ guitar, ukulele or an instrument tuned your own way.
 
 https://github.com/user-attachments/assets/5adc5d88-fdbe-4904-8245-a8524b4d92fd
 
-<table>
-  <tr>
-    <td><img src="docs/screenshots/library.png" width="200" alt="The song list"></td>
-    <td><img src="docs/screenshots/add-song.png" width="200" alt="Adding a song: search results from the Mac"></td>
-    <td><img src="docs/screenshots/key.png" width="200" alt="The heart moves the song to the key that best fits your favorite chords"></td>
-    <td><img src="docs/screenshots/singing.png" width="200" alt="Following along: sung words light up and the page scrolls"></td>
-  </tr>
-  <tr>
-    <td align="center">Your songs</td>
-    <td align="center">Add any song by name</td>
-    <td align="center">One tap to a key with your favorite chords</td>
-    <td align="center">Follows as you sing, and scrolls for you</td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/chord.png" width="200" alt="G on guitar"></td>
-    <td><img src="docs/screenshots/ukulele.png" width="200" alt="G on ukulele"></td>
-    <td><img src="docs/screenshots/favorites.png" width="200" alt="Favorite chords"></td>
-    <td><img src="docs/screenshots/build.png" width="200" alt="Building your own fingering of Cmaj7"></td>
-  </tr>
-  <tr>
-    <td align="center">Tap a chord to see how to play it</td>
-    <td align="center">Guitar or ukulele</td>
-    <td align="center">Your favorite chords</td>
-    <td align="center">Build your own fingerings</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/library.png" width="24%" alt="The song list">
+  <img src="docs/screenshots/add-song.png" width="24%" alt="Adding a song: search results from the Mac">
+  <img src="docs/screenshots/key.png" width="24%" alt="The heart moves the song to the key that best fits your favorite chords">
+  <img src="docs/screenshots/singing.png" width="24%" alt="Following along: sung words light up and the page scrolls">
+</p>
+<p align="center">
+  <img src="docs/screenshots/chord.png" width="24%" alt="G on guitar">
+  <img src="docs/screenshots/ukulele.png" width="24%" alt="G on ukulele">
+  <img src="docs/screenshots/favorites.png" width="24%" alt="Favorite chords">
+  <img src="docs/screenshots/build.png" width="24%" alt="Building your own fingering of Cmaj7">
+</p>
 
 Songs live on your Mac, not in the app: a small server on the Mac hands them
 to the phone over [Tailscale](https://tailscale.com) or the local network,
