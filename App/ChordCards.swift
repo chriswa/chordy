@@ -79,7 +79,7 @@ private struct MiniChart: View {
                 ctx.stroke(zigzag(from: x(0) - 3, to: x(n - 1) + 3, y: zy, height: 4, step: 4),
                            with: .color(ink), lineWidth: 1)
                 // The fret number, centered under the break.
-                let badge = ctx.resolve(Text("\(first)").font(.system(size: 8, weight: .bold)).foregroundStyle(.white))
+                let badge = ctx.resolve(Text("\(first)").font(.system(size: 8, weight: .bold)).foregroundStyle(Color(.systemBackground)))
                 let w = max(badge.measure(in: size).width + 5, 11), mid = (x(0) + x(n - 1)) / 2, by = zy + 8
                 ctx.fill(Path(roundedRect: CGRect(x: mid - w / 2, y: by - 5, width: w, height: 10), cornerRadius: 5),
                          with: .color(Style.chordColor))
@@ -184,6 +184,7 @@ struct ChordListView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Style.chordColor)
+                .foregroundStyle(Color(.systemBackground))   // white on mint is hard to read
                 Text("Favorites").font(.title3.bold())
                 // Each instrument's list is its own view, and switching
                 // swaps it at once: no morphing from one list to the other.

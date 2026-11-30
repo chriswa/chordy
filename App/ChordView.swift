@@ -267,6 +267,7 @@ struct ChordView: View {
             Spacer()
             Button("Done") { withAnimation(.spring(duration: 0.35)) { editing = false } }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(Color(.systemBackground))   // white on mint is hard to read
         }
         .buttonStyle(.bordered)
         .padding(10)
