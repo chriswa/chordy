@@ -56,7 +56,26 @@ private func shape(_ v: Voicing?) -> String {
         #expect(first("D/F#", .guitar).hasPrefix("2"))
     }
 
-    /// Every chord in the library has a book shape on both instruments.
+    /// Every chord chords-db has is one the app can read, so none of its
+    /// shapes are dropped (guitar roots are spelled "Csharp", "Fsharp").
+    @Test func everyBookChordParses() throws {
+        let url = try #require(Bundle.module.url(forResource: "chords", withExtension: "json"))
+        let db = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: [String: [String: Any]]]
+        var unread: [String] = []
+        for (instrument, roots) in db { for (root, suffixes) in roots { for suffix in suffixes.keys {
+            let name = ChordLibrary.name(root: root, suffix: suffix)
+            if ChordTones.parse(name) == nil { unread.append("\(instrument) \(name)") }
+        } } }
+        #expect(unread.sorted() == [])
+        #expect(shape(ChordLibrary.shared.voicings(for: ChordTones.parse("F#m")!, on: .guitar).first) == "244222")
+        #expect(shape(ChordLibrary.shared.voicings(for: ChordTones.parse("Gbaug")!, on: .guitar).first) != "none")
+        #expect(shape(ChordLibrary.shared.voicings(for: ChordTones.parse("C7/G")!, on: .guitar).first) == "3323xx")
+    }
+
+    /// Every chord in the library has a shape on both instruments: from the
+    /// book, or else worked out, as the app does. Rare chords the book lacks
+    /// (Ebmmaj13; Em/B on ukulele, whose Em shapes never have B lowest) are
+    /// worked out, so this only fails for a chord the app can't show at all.
     @Test func everySongChordIsCovered() throws {
         let files = songFiles
         var missing: [String] = []
@@ -68,7 +87,10 @@ private func shape(_ v: Voicing?) -> String {
                     guard let name = part.chord else { continue }
                     guard let c = ChordTones.parse(name) else { missing.append(name); continue }
                     for i in [ChordLibrary.Instrument.guitar, .ukulele]
-                    where ChordLibrary.shared.voicings(for: c, on: i).isEmpty { missing.append("\(name) \(i)") }
+                    where ChordLibrary.shared.voicings(for: c, on: i).isEmpty
+                        && VoicingFinder.voicings(for: c, tuning: i == .guitar ? Tuning.guitar : Tuning.ukulele).isEmpty {
+                        missing.append("\(name) \(i)")
+                    }
                 } }
             }
         }

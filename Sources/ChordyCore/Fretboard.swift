@@ -172,8 +172,7 @@ public final class ChordLibrary: Sendable {
                 var byKey: [String: [Voicing]] = [:]
                 for (root, suffixes) in db[instrument.rawValue] ?? [:] {
                     for (suffix, positions) in suffixes {
-                        let name = root + (suffix == "major" ? "" : suffix == "minor" ? "m" : suffix)
-                        guard let chord = ChordTones.parse(name) else { continue }
+                        guard let chord = ChordTones.parse(Self.name(root: root, suffix: suffix)) else { continue }
                         byKey[chord.key, default: []] += positions.map {
                             Voicing(frets: $0.f.map { $0 < 0 ? nil : $0 }, fingers: $0.g, barres: $0.b)
                         }
@@ -188,6 +187,18 @@ public final class ChordLibrary: Sendable {
     /// The book shapes for a chord, best first. A slash chord the book
     /// doesn't have uses the plain chord's shapes that already have that
     /// bass note lowest.
+    /// The chord name for a chords-db root and suffix: ("Fsharp", "m7") is
+    /// F#m7. Its one "7sg" (C only) is the seventh over the fifth: C7/G.
+    static func name(root: String, suffix: String) -> String {
+        let root = root.replacingOccurrences(of: "sharp", with: "#")
+        switch suffix {
+        case "major": return root
+        case "minor": return root + "m"
+        case "7sg": return root + "7/" + Chord.transpose(root, by: 7, preferFlats: false)
+        default: return root + suffix
+        }
+    }
+
     public func voicings(for chord: ChordTones, on instrument: Instrument) -> [Voicing] {
         guard let book = shapes[instrument] else { return [] }
         if let exact = book[chord.key] { return exact }
