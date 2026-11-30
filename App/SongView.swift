@@ -424,10 +424,15 @@ struct SongView: View {
     private var controls: some View {
         HStack(spacing: 12) {
             Button {
+                #if DEBUG
+                // `-fakeSinging`: the mic button sings the song itself, for demo videos.
+                if ProcessInfo.processInfo.arguments.contains("-fakeSinging") { toggleSimulation(); return }
+                #endif
                 if listener.state == .off { startListening() } else { listener.stop() }
             } label: {
                 micIcon.font(.title3).frame(width: 36, height: 36)
             }
+            .accessibilityLabel(listener.state == .off && simulation == nil ? "Listen" : "Stop listening")
             Group {
                 if transposing {
                     keyControls.transition(.move(edge: .trailing).combined(with: .opacity))
@@ -508,7 +513,8 @@ struct SongView: View {
     }
 
     @ViewBuilder private var micIcon: some View {
-        switch listener.state {
+        // A simulated singer shows as listening.
+        switch simulation != nil ? .listening : listener.state {
         case .off: Image(systemName: "mic.slash").foregroundStyle(.secondary)
         case .preparing: ProgressView()
         case .listening: Image(systemName: "waveform").foregroundStyle(.green).symbolEffect(.variableColor.iterative)

@@ -56,3 +56,20 @@ targets:
         com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
     dependencies:
       - package: ChordyCore
+    scheme:
+      testTargets:
+        - ChordyDemo
+  # Drives the app through the demo video (scripts/record-demo.sh). Not a
+  # test: it only taps through the app at a watchable pace.
+  ChordyDemo:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - Demo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chriswa.chordy.demo
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Chordy
+    dependencies:
+      - target: Chordy
