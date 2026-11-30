@@ -25,7 +25,7 @@ let orange = rgb(0xff9f0a)            // Color.orange in dark mode
 // G with the B string at the third fret too (320033), the "rock G": still
 // a plain G major. A chart argument may use x for a muted string.
 let frets = args.count > 1 ? args[1].map { $0 == "x" ? -1 : Int(String($0))! } : [3, 2, 0, 0, 3, 3]   // low E to high e
-let fretCount = max(3, frets.max()!)
+let fretCount = max(3, frets.max()!) + 1   // an empty fret below the lowest note
 let left: CGFloat = 172, spacing: CGFloat = 136    // strings 172…852
 let nutY: CGFloat = 310, fretH = 540 / CGFloat(fretCount)   // frets down to 850
 let x = { (s: Int) in left + CGFloat(s) * spacing }
