@@ -4,6 +4,8 @@ An iPhone app that shows a song's lyrics with chords and follows along as you
 sing, using on-device speech recognition. Tap a chord to see how to play it on
 guitar, ukulele or an instrument tuned your own way.
 
+https://github.com/user-attachments/assets/5adc5d88-fdbe-4904-8245-a8524b4d92fd
+
 <table>
   <tr>
     <td><img src="docs/screenshots/library.png" width="200" alt="The song list"></td>
