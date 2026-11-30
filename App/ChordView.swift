@@ -411,7 +411,7 @@ struct FretboardView: View {
                 }
             } else if first > 1 {
                 // On the break: the fret just below it.
-                Text("fret \(first)").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                Text("fret \(first)").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(.systemBackground))
                     .padding(.horizontal, 12).frame(height: min(gap * 0.72, 32))
                     .background(Style.chordColor, in: Capsule())
                     .fixedSize()

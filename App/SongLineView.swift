@@ -6,11 +6,13 @@ enum Style {
     static let scale: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 1.35 : 1
     static let lyric = Font.system(size: 21 * scale)
     static let chord = Font.system(size: 15 * scale, weight: .bold)
-    static let chordColor = Color.orange
+    /// Mint; also the app-wide accent (Assets: AccentColor), so buttons match.
+    static let chordColor = Color("AccentColor")
     /// Beyond the follower's reach. The same as `reachable` for now; make
     /// it gray (say `.primary.opacity(0.6)`) to see the reach.
     static let unsung = Color.primary
-    static let sung = Color.blue
+    /// Lavender (Assets: Sung).
+    static let sung = Color("Sung")
     /// Not sung yet, but within the follower's reach.
     static let reachable = Color.primary
 }

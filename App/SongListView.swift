@@ -66,7 +66,7 @@ struct SongListView: View {
                 NavigationLink(value: Route.add) {
                     Label("Add song", systemImage: "plus")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color(.systemBackground))
                         .padding(.horizontal, 16).padding(.vertical, 9)
                         .background(Style.chordColor, in: Capsule())
                 }

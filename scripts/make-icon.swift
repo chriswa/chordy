@@ -1,5 +1,5 @@
 // Draws the app icon: the chord chart for G on guitar (320033), drawn like
-// ChordView draws it in dark mode, with orange dots. Run: swift scripts/make-icon.swift
+// ChordView draws it in dark mode, with mint dots (the app's chord colour). Run: swift scripts/make-icon.swift
 import AppKit
 
 let size: CGFloat = 1024
@@ -21,7 +21,7 @@ ctx.setFillColor(rgb(0x000000))
 ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
 let ink = rgb(0xffffff)
-let orange = rgb(0xff9f0a)            // Color.orange in dark mode
+let mint = rgb(0x63e6e2)              // AccentColor in dark mode
 // G with the B string at the third fret too (320033), the "rock G": still
 // a plain G major. A chart argument may use x for a muted string.
 let frets = args.count > 1 ? args[1].map { $0 == "x" ? -1 : Int(String($0))! } : [3, 2, 0, 0, 3, 3]   // low E to high e
@@ -49,7 +49,7 @@ ctx.setFillColor(ink)
 ctx.fill(CGRect(x: x(0) - 4.5, y: nutY - 30, width: x(5) - x(0) + 9, height: 34))   // nut
 
 // Markers as ChordView draws them: X over a muted string and a ring over an
-// open one, above the nut; an orange dot mid-fret for a fretted note.
+// open one, above the nut; a mint dot mid-fret for a fretted note.
 let markerY = nutY - 100, marker: CGFloat = 36
 for (s, f) in frets.enumerated() {
     switch f {
@@ -68,7 +68,7 @@ for (s, f) in frets.enumerated() {
         ctx.strokeEllipse(in: CGRect(x: x(s) - marker, y: markerY - marker, width: 2 * marker, height: 2 * marker))
     default:
         let r: CGFloat = 56, y = nutY + (CGFloat(f) - 0.5) * fretH
-        ctx.setFillColor(orange)
+        ctx.setFillColor(mint)
         ctx.fillEllipse(in: CGRect(x: x(s) - r, y: y - r, width: 2 * r, height: 2 * r))
     }
 }
