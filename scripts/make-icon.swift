@@ -1,5 +1,5 @@
 // Draws the app icon: the chord chart for G on guitar (320033), drawn like
-// ChordView draws it in dark mode, spelling CHORDY in orange. Run: swift scripts/make-icon.swift
+// ChordView draws it in dark mode, with orange dots. Run: swift scripts/make-icon.swift
 import AppKit
 
 let size: CGFloat = 1024
@@ -23,12 +23,11 @@ ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 let ink = rgb(0xffffff)
 let orange = rgb(0xff9f0a)            // Color.orange in dark mode
 // G with the B string at the third fret too (320033), the "rock G": still
-// a plain G major, with all six strings carrying a letter.
-let frets = args.count > 1 ? args[1].map { Int(String($0))! } : [3, 2, 0, 0, 3, 3]   // low E to high e
-let letters = Array("CHORDY")
+// a plain G major. A chart argument may use x for a muted string.
+let frets = args.count > 1 ? args[1].map { $0 == "x" ? -1 : Int(String($0))! } : [3, 2, 0, 0, 3, 3]   // low E to high e
 let fretCount = max(3, frets.max()!)
 let left: CGFloat = 172, spacing: CGFloat = 136    // strings 172…852
-let nutY: CGFloat = 340, fretH = 540 / CGFloat(fretCount)   // frets down to 880
+let nutY: CGFloat = 310, fretH = 540 / CGFloat(fretCount)   // frets down to 850
 let x = { (s: Int) in left + CGFloat(s) * spacing }
 let bottom = nutY + CGFloat(fretCount) * fretH
 
@@ -49,31 +48,30 @@ for k in 1...fretCount {               // frets
 ctx.setFillColor(ink)
 ctx.fill(CGRect(x: x(0) - 4.5, y: nutY - 30, width: x(5) - x(0) + 9, height: 34))   // nut
 
-// Each letter is centred on its string: above the nut if open, mid-fret if
-// fretted.
-let base = NSFont.systemFont(ofSize: 160, weight: .black)
-let font = NSFont(descriptor: base.fontDescriptor.withDesign(.rounded)!, size: 160)! as CTFont
-var placed: [(path: CGPath, y: CGFloat, fretted: Bool)] = []
+// Markers as ChordView draws them: X over a muted string and a ring over an
+// open one, above the nut; an orange dot mid-fret for a fretted note.
+let markerY = nutY - 100, marker: CGFloat = 36
 for (s, f) in frets.enumerated() {
-    var ch = [UniChar](String(letters[s]).utf16), glyph = CGGlyph()
-    CTFontGetGlyphsForCharacters(font, &ch, &glyph, 1)
-    var flip = CGAffineTransform(scaleX: 1, y: -1)
-    let path = CTFontCreatePathForGlyph(font, glyph, &flip)!
-    let box = path.boundingBoxOfPath
-    let cy = f == 0 ? nutY - 110 : nutY + (CGFloat(f) - 0.5) * fretH
-    var move = CGAffineTransform(translationX: x(s) - box.midX, y: cy - box.midY)
-    placed.append((path.copy(using: &move)!, cy, f > 0))
+    switch f {
+    case -1:
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(14)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: x(s) - marker, y: markerY - marker))
+        ctx.addLine(to: CGPoint(x: x(s) + marker, y: markerY + marker))
+        ctx.move(to: CGPoint(x: x(s) + marker, y: markerY - marker))
+        ctx.addLine(to: CGPoint(x: x(s) - marker, y: markerY + marker))
+        ctx.strokePath()
+    case 0:
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(13)
+        ctx.strokeEllipse(in: CGRect(x: x(s) - marker, y: markerY - marker, width: 2 * marker, height: 2 * marker))
+    default:
+        let r: CGFloat = 56, y = nutY + (CGFloat(f) - 0.5) * fretH
+        ctx.setFillColor(orange)
+        ctx.fillEllipse(in: CGRect(x: x(s) - r, y: y - r, width: 2 * r, height: 2 * r))
+    }
 }
-// Black discs clear the grid behind fretted letters; all of them go down
-// first so a neighbour's disc can't cover part of a letter.
-ctx.setFillColor(rgb(0x000000))
-for (s, p) in placed.enumerated() where p.fretted {
-    let r: CGFloat = 70
-    ctx.fillEllipse(in: CGRect(x: x(s) - r, y: p.y - r, width: 2 * r, height: 2 * r))
-}
-ctx.setFillColor(orange)
-for p in placed { ctx.addPath(p.path) }
-ctx.fillPath()
 
 let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
